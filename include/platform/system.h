@@ -3,5 +3,6 @@
 
 void RunDMAsAndVBlank(void);
 void AudioUpdate(void);
+u16 Platform_GetKeyInput(void);
 #define ENTER_VBLANK() REG_VCOUNT = 161
 #endif

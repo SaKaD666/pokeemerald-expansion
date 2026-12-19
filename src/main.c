@@ -18,6 +18,9 @@
 #include "agb_flash.h"
 #include "sound.h"
 #include "battle.h"
+#ifdef PORTABLE
+#include "platform/system.h"
+#endif
 #include "battle_controllers.h"
 #include "text.h"
 #include "intro.h"
@@ -268,7 +271,11 @@ void InitKeys(void)
 
 static void ReadKeys(void)
 {
+#ifdef PORTABLE
+    u16 keyInput = Platform_GetKeyInput();
+#else
     u16 keyInput = REG_KEYINPUT ^ KEYS_MASK;
+#endif
     gMain.newKeysRaw = keyInput & ~gMain.heldKeysRaw;
     gMain.newKeys = gMain.newKeysRaw;
     gMain.newAndRepeatedKeys = gMain.newKeysRaw;

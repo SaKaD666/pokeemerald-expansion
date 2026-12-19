@@ -1,0 +1,140 @@
+#ifdef PLATFORM_SDL2
+#include <SDL2/SDL.h>
+#include <stdbool.h>
+#include <stdlib.h>
+#include "global.h"
+#include "platform/dma.h"
+#include "platform/system.h"
+#include "main.h"
+
+static SDL_Window *sdlWindow;
+static SDL_Renderer *sdlRenderer;
+static SDL_Texture *sdlTexture;
+static u16 sKeys;
+static bool isRunning = true;
+
+extern void AgbMain(void);
+extern void MainLoop(void);
+extern void DrawFrame(uint16_t *pixels);
+extern IntrFunc gIntrTable[];
+
+void VDraw(SDL_Texture *texture)
+{
+    static uint16_t image[DISPLAY_WIDTH * DISPLAY_HEIGHT];
+    memset(image, 0, sizeof(image));
+    DrawFrame(image);
+    SDL_UpdateTexture(texture, NULL, image, DISPLAY_WIDTH * sizeof(Uint16));
+}
+
+u16 Platform_GetKeyInput(void)
+{
+    return sKeys;
+}
+
+static void ProcessEvents(void)
+{
+    SDL_Event event;
+    while (SDL_PollEvent(&event))
+    {
+        if (event.type == SDL_QUIT)
+            isRunning = false;
+        else if (event.type == SDL_KEYDOWN || event.type == SDL_KEYUP)
+        {
+            u16 mask = 0;
+            switch (event.key.keysym.sym)
+            {
+                case SDLK_z: mask = A_BUTTON; break;
+                case SDLK_x: mask = B_BUTTON; break;
+                case SDLK_RETURN: mask = START_BUTTON; break;
+                case SDLK_RSHIFT: mask = SELECT_BUTTON; break;
+                case SDLK_a: mask = L_BUTTON; break;
+                case SDLK_s: mask = R_BUTTON; break;
+                case SDLK_UP: mask = DPAD_UP; break;
+                case SDLK_DOWN: mask = DPAD_DOWN; break;
+                case SDLK_LEFT: mask = DPAD_LEFT; break;
+                case SDLK_RIGHT: mask = DPAD_RIGHT; break;
+                default: break;
+            }
+            if (event.type == SDL_KEYDOWN)
+                sKeys |= mask;
+            else
+                sKeys &= (u16)~mask;
+        }
+    }
+}
+
+void VBlankIntrWait(void)
+{
+    ProcessEvents();
+    if (!isRunning)
+    {
+        SDL_DestroyTexture(sdlTexture);
+        SDL_DestroyRenderer(sdlRenderer);
+        SDL_DestroyWindow(sdlWindow);
+        SDL_Quit();
+        exit(EXIT_SUCCESS);
+    }
+
+    REG_VCOUNT = 161;
+    RunDMAsAndVBlank();
+    VDraw(sdlTexture);
+
+    SDL_RenderCopy(sdlRenderer, sdlTexture, NULL, NULL);
+    SDL_RenderPresent(sdlRenderer);
+    SDL_Delay(16);
+}
+
+void IntrMain(void)
+{
+    if (REG_IF & INTR_FLAG_VBLANK)
+        gIntrTable[4]();
+}
+
+int main(void)
+{
+    if (SDL_Init(SDL_INIT_VIDEO) < 0)
+        return 1;
+
+    sdlWindow = SDL_CreateWindow("pokeemerald-expansion", SDL_WINDOWPOS_CENTERED,
+                                  SDL_WINDOWPOS_CENTERED, DISPLAY_WIDTH * 2,
+                                  DISPLAY_HEIGHT * 2, SDL_WINDOW_SHOWN);
+    if (sdlWindow == NULL)
+    {
+        SDL_Quit();
+        return 1;
+    }
+
+    sdlRenderer = SDL_CreateRenderer(sdlWindow, -1, SDL_RENDERER_ACCELERATED);
+    if (sdlRenderer == NULL)
+    {
+        sdlRenderer = SDL_CreateRenderer(sdlWindow, -1, SDL_RENDERER_SOFTWARE);
+    }
+    if (sdlRenderer == NULL)
+    {
+        SDL_DestroyWindow(sdlWindow);
+        SDL_Quit();
+        return 1;
+    }
+
+    SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "0");
+    SDL_RenderSetLogicalSize(sdlRenderer, DISPLAY_WIDTH, DISPLAY_HEIGHT);
+    sdlTexture = SDL_CreateTexture(sdlRenderer, SDL_PIXELFORMAT_ABGR1555,
+                                   SDL_TEXTUREACCESS_STREAMING,
+                                   DISPLAY_WIDTH, DISPLAY_HEIGHT);
+    if (sdlTexture == NULL)
+    {
+        SDL_DestroyRenderer(sdlRenderer);
+        SDL_DestroyWindow(sdlWindow);
+        SDL_Quit();
+        return 1;
+    }
+
+    AgbMain();
+
+    SDL_DestroyTexture(sdlTexture);
+    SDL_DestroyRenderer(sdlRenderer);
+    SDL_DestroyWindow(sdlWindow);
+    SDL_Quit();
+    return 0;
+}
+#endif

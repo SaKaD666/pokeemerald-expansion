@@ -519,6 +519,35 @@ ARM_FUNC __attribute__((no_reorder)) static void SwitchToArmCallLOtANS(const u32
 //  Function that decodes tANS encoded LO data, resulting data is u8 values
 static void DecodeLOtANS(const u32 *data, const u32 *pFreqs, u8 *resultVec, u32 count)
 {
+#ifdef PORTABLE
+    BuildDecompressionTable(pFreqs, sWorkingYkTable);
+
+    u32 remainingCount = count % 2;
+    DecodeLOtANSLoop(data, sWorkingYkTable, resultVec, &resultVec[count - remainingCount]);
+
+    if (remainingCount)
+    {
+        u32 currBits = *sDataPtr;
+        u32 symbol = 0;
+        for (u32 currNibble = 0; currNibble < 2; currNibble++)
+        {
+            u32 ykVals = sWorkingYkTable[sCurrState];
+            symbol |= TABLE_READ_SYMBOL(ykVals) << (currNibble*4);
+            u32 currK = TABLE_READ_K(ykVals);
+            sCurrState = TABLE_READ_Y(ykVals);
+            sCurrState += (currBits >> sBitIndex) & TABLE_READ_MASK(ykVals);
+            sBitIndex += currK;
+            if (sBitIndex >= 32)
+            {
+                currBits = *(++sDataPtr);
+                sBitIndex -= 32;
+                if (sBitIndex != 0)
+                    sCurrState += (currBits & ((1u << sBitIndex) - 1)) << (currK - sBitIndex);
+            }
+        }
+        resultVec[count - remainingCount] = symbol;
+    }
+#else
     BuildDecompressionTable(pFreqs, sWorkingYkTable);
 
     // We want to store in packs of 2, so count needs to be divisible by 2
@@ -553,6 +582,7 @@ static void DecodeLOtANS(const u32 *data, const u32 *pFreqs, u8 *resultVec, u32 
         }
         resultVec[count - remainingCount] = symbol;
     }
+#endif
 }
 
 // The reason this function is UNUSED, because it's currently exactly the same as `DecodeLOtANSLoop`(as it was optimized out for halfwords and not bytes as it's technically designed).
@@ -599,11 +629,14 @@ ARM_FUNC __attribute__((no_reorder)) static void SwitchToArmCallDecodeSymtANS(co
 static void DecodeSymtANS(const u32 *data, const u32 *pFreqs, u16 *resultVec, u32 count)
 {
     BuildDecompressionTable(pFreqs, sWorkingYkTable);
-
+#ifdef PORTABLE
+    DecodeSymtANSLoop(data, sWorkingYkTable, resultVec, &resultVec[count]);
+#else
     u32 funcBuffer[FUNC_BUFFER_SIZE(DecodeLOtANSLoop, SwitchToArmCallLOtANS)];
     // CopyFuncToIwram(funcBuffer, DecodeSymtANSLoop, SwitchToArmCallDecodeSymtANS);
     CopyFuncToIwram(funcBuffer, DecodeLOtANSLoop, SwitchToArmCallLOtANS);
     SwitchToArmCallDecodeSymtANS(data, sWorkingYkTable, resultVec, &resultVec[count], (void *) funcBuffer);
+#endif
 }
 
 #define ANS_LOOP_MAIN(nibble)   \
@@ -774,6 +807,27 @@ ARM_FUNC __attribute__((no_reorder)) static u32 SwitchToArmCallSymDeltaANS(const
 
 static void DecodeSymDeltatANS(const u32 *data, const u32 *pFreqs, u16 *resultVec, u32 count)
 {
+#ifdef PORTABLE
+    BuildDecompressionTable(pFreqs, sWorkingYkTable);
+    u32 remainingCount = count % 2;
+    u32 currSymbol = DecodeSymDeltatANSLoop(data, sWorkingYkTable, resultVec, &resultVec[count - remainingCount]);
+    if (remainingCount)
+    {
+        u32 currK;
+        u32 *ykTable = sWorkingYkTable;
+        u32 ykVals = ykTable[sCurrState];
+        currK = TABLE_READ_K(ykVals);
+        sCurrState = TABLE_READ_Y(ykVals);
+        sCurrState += (currSymbol >> sBitIndex) & TABLE_READ_MASK(ykVals);
+        sBitIndex += currK;
+        if (sBitIndex >= 32)
+        {
+            currSymbol = *sDataPtr;
+            sBitIndex -= 32;
+        }
+        resultVec[count - remainingCount] = currSymbol;
+    }
+#else
     BuildDecompressionTable(pFreqs, sWorkingYkTable);
 
     // We want to store in packs of 2, so count needs to be divisible by 2
@@ -831,6 +885,7 @@ static void DecodeSymDeltatANS(const u32 *data, const u32 *pFreqs, u16 *resultVe
         resultVec[count - remainingCount] = symbol;
         sBitIndex = bitIndex;
     }
+#endif
 }
 
 static __attribute__((always_inline)) inline void Fill16(u16 value, void *_dst, u32 size)
@@ -935,10 +990,13 @@ ARM_FUNC __attribute__((no_reorder)) static void SwitchToArmCallDecodeInstructio
 //  Dark Egg magic
 static void DecodeInstructionsIwram(u32 headerLoSize, const u8 *loVec, const u16 *symVec, void *dest)
 {
+#ifdef PORTABLE
+    DecodeInstructions(headerLoSize, loVec, symVec, dest);
+#else
     u32 funcBuffer[FUNC_BUFFER_SIZE(DecodeInstructions, SwitchToArmCallDecodeInstructions)];
-
     CopyFuncToIwram(funcBuffer, DecodeInstructions, SwitchToArmCallDecodeInstructions);
     SwitchToArmCallDecodeInstructions(headerLoSize, loVec, symVec, dest, (void *) funcBuffer);
+#endif
 }
 
 //  Entrance point for smol compressed data
@@ -1091,10 +1149,13 @@ static void SmolDecompressTilemap(const struct SmolTilemapHeader *header, const 
     DecodeInstructionsIwram(header->tileNumberSize, loVec, symVec, dest);
     u32 arraySize = header->tilemapSize/2;
 
+#ifdef PORTABLE
+    DeltaDecodeTileNumbers(deltaDest, arraySize);
+#else
     u32 funcBuffer[FUNC_BUFFER_SIZE(DeltaDecodeTileNumbers, SwitchToArmCallDecodeTileNumbers)];
-
     CopyFuncToIwram(funcBuffer, DeltaDecodeTileNumbers, SwitchToArmCallDecodeTileNumbers);
     SwitchToArmCallDecodeTileNumbers(deltaDest, arraySize, (void *) funcBuffer);
+#endif
 }
 
 //  Helper functions for determining modes
@@ -1398,10 +1459,13 @@ ARM_FUNC static void SwitchToArmCallFastLZ77(const u32 *src, void *dest, void (*
 
 void FastLZ77UnCompWram(const u32 *src, void *dest)
 {
+#ifdef PORTABLE
+    LZ77UnCompWram(src, dest);
+#else
     u32 funcBuffer[200];
-
     CopyFuncToIwram(funcBuffer, LZ77UnCompWRAMOptimized, LZ77UnCompWRAMOptimized_end);
     SwitchToArmCallFastLZ77(src, dest, (void *) funcBuffer);
+#endif
 }
 
 void RlFastUncomp(const u8 *src, u8 *dst, u32 frame, u16 size)

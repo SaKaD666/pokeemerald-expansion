@@ -184,7 +184,7 @@ O_LEVEL ?= 2
 endif
 CPPFLAGS := $(INCLUDE_CPP_ARGS) -Wno-trigraphs -DMODERN=1 -DTESTING=$(TEST) -D$(GAME_VERSION) -std=gnu17
 ifeq ($(PORTABLE),1)
-  CPPFLAGS += -DPORTABLE -DNONMATCHING -DUBFIX -DMODERN=1 -DPLATFORM_SDL2 -DTARGET_OS_LINUX $(shell pkg-config --cflags sdl2)
+  CPPFLAGS += -DPORTABLE -DNONMATCHING -DUBFIX -DMODERN=1 -DPLATFORM_SDL2 -DRENDERER_EASY_DRAW -DTARGET_OS_LINUX -DNDEBUG $(shell pkg-config --cflags sdl2)
 endif
 ifeq ($(RELEASE),1)
 	override CPPFLAGS += -DRELEASE
@@ -261,7 +261,7 @@ include make_tools.mk
 portable-object:
 	@if test -z "$(SRC)"; then echo "Usage: make PORTABLE=1 portable-object SRC=src/foo.c"; exit 2; fi
 	@mkdir -p build/portable/$(dir $(SRC)) build/portable/assets
-	$(CPP) $(CPPFLAGS) $(SRC) | $(PREPROC) -i -g build/portable/assets $(SRC) charmap.txt | gcc -m32 -fno-strict-aliasing -fwrapv -O$(O_LEVEL) -std=gnu17 -Wall $(shell pkg-config --cflags sdl2) -x c -c - -o build/portable/$(SRC:.c=.o)
+	$(CPP) $(CPPFLAGS) $(SRC) | $(PREPROC) -i -g build/portable/assets $(SRC) charmap.txt | gcc -m32 -g -fno-strict-aliasing -fwrapv -O$(O_LEVEL) -std=gnu17 -Wall $(shell pkg-config --cflags sdl2) -x c -c - -o build/portable/$(SRC:.c=.o)
 
 portable-asm:
 	@if test -z "$(SRC)"; then echo "Usage: make PORTABLE=1 portable-asm SRC=data/foo.s"; exit 2; fi
@@ -541,16 +541,16 @@ $(C_BUILDDIR)/mining_minigame.d: $(C_SUBDIR)/mining_minigame.c $(DATA_SRC_SUBDIR
 # As a side effect, they're evaluated immediately instead of when the rule is invoked.
 # It doesn't look like $(shell) can be deferred so there might not be a better way (Icedude_907: there is soon).
 
-$(C_BUILDDIR)/%.o: $(C_SUBDIR)/platform/%.c
+$(C_BUILDDIR)/platform/%.o: $(C_SUBDIR)/platform/%.c
 ifeq ($(PORTABLE),1)
 	@mkdir -p $(dir $@)
-	gcc -m32 -fno-strict-aliasing -fwrapv -O$(O_LEVEL) -std=gnu17 -Wall -Iinclude -DPORTABLE -D$(GAME_VERSION) $(shell pkg-config --cflags sdl2) -c $< -o $@
+	gcc -m32 -g -fno-strict-aliasing -fwrapv -O$(O_LEVEL) -std=gnu17 -Wall -iquote include -DPORTABLE -DPLATFORM_SDL2 -DRENDERER_EASY_DRAW -D$(GAME_VERSION) $(shell pkg-config --cflags sdl2) -c $< -o $@
 endif
 
 $(C_BUILDDIR)/%.o: $(C_SUBDIR)/%.c
 ifeq ($(PORTABLE),1)
 	@mkdir -p $(dir $@)
-	$(CPP) $(CPPFLAGS) $< | $(PREPROC) -i -g $(ASSETS_DIR_NAME) $< charmap.txt | sed -E 's/,%progbits,[0-9]+ *@/ /g;s/@.*$$//' | gcc -m32 -fno-strict-aliasing -fwrapv -O$(O_LEVEL) -std=gnu17 -Wall $(shell pkg-config --cflags sdl2) -x c -c - -o $@
+	$(CPP) $(CPPFLAGS) $< | $(PREPROC) -i -g $(ASSETS_DIR_NAME) $< charmap.txt | sed -E 's/,%progbits,[0-9]+ *@/ /g;s/@.*$$//' | gcc -m32 -g -fno-strict-aliasing -fwrapv -O$(O_LEVEL) -std=gnu17 -Wall $(shell pkg-config --cflags sdl2) -x c -c - -o $@
 else ifneq ($(KEEP_TEMPS),1)
 	@echo "$(CC1) <flags> -o $@ $<"
 	@$(CPP) $(CPPFLAGS) $< | $(PREPROC) -i -g $(ASSETS_DIR_NAME) $< charmap.txt | $(CC1) $(CFLAGS) -o - - | cat - <(echo -e ".text\n\t.align\t2, 0") | $(AS) $(ASFLAGS) -o $@ -

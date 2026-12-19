@@ -5,6 +5,44 @@
 #define DBGPRINTF(...) fprintf(stderr, __VA_ARGS__)
 #endif
 
+struct BitUnPackArgsPortable
+{
+    u16 compressedSize;
+    u8 compressedBits;
+    u8 decompressedBits;
+    u32 dataOffset:31;
+    u32 offsetZeros:1;
+};
+
+void BitUnPack(const void *src, void *dest, const void *args)
+{
+    const u8 *in = (const u8 *)src;
+    u8 *out = (u8 *)dest;
+    const struct BitUnPackArgsPortable *p = (const struct BitUnPackArgsPortable *)args;
+    u32 inputBits = p->compressedSize * 8u;
+    u32 inBit = 0;
+    u32 outBit = 0;
+
+    while (inBit + p->compressedBits <= inputBits)
+    {
+        u32 value = 0;
+        for (u32 b = 0; b < p->compressedBits; b++)
+            value |= ((in[(inBit + b) >> 3] >> ((inBit + b) & 7)) & 1u) << b;
+        inBit += p->compressedBits;
+
+        if (value != 0 || p->offsetZeros)
+            value += p->dataOffset;
+
+        for (u32 b = 0; b < p->decompressedBits; b++)
+        {
+            u32 bit = (value >> b) & 1u;
+            out[(outBit + b) >> 3] = (u8)(out[(outBit + b) >> 3] & ~(1u << ((outBit + b) & 7)));
+            out[(outBit + b) >> 3] |= (u8)(bit << ((outBit + b) & 7));
+        }
+        outBit += p->decompressedBits;
+    }
+}
+
 void FastUnsafeCopy32(void *dst, const void *src, u32 size)
 {
     memcpy(dst, src, size);
@@ -12,7 +50,42 @@ void FastUnsafeCopy32(void *dst, const void *src, u32 size)
 
 void RlFastUncompUnsafe(const u8 *src, u32 frame, u8 *dst)
 {
-    // STUB: décompression RL rapide ARM remplacée à l'Étape 4B
+    u16 header = *(const u16 *)src;
+    u32 tileCount = (header & 0xff) + 1;
+    u32 frameCount = header >> 8;
+    if (frame >= frameCount)
+        return;
+
+    const u16 *offsets = (const u16 *)(src + 2);
+    const u8 *frameData = src + 2 + offsets[frame];
+    u32 frameBytes = tileCount * 32;
+    u8 *dstEnd = dst + frameBytes;
+
+    while (dst < dstEnd)
+    {
+        u16 block = *(const u16 *)frameData;
+        frameData += 2;
+
+        if ((block & 1) == 0)
+        {
+            u32 zeroHalfwords = block >> 1;
+            u32 count = zeroHalfwords * 2;
+            if (dst + count > dstEnd)
+                count = dstEnd - dst;
+            memset(dst, 0, count);
+            dst += count;
+        }
+        else
+        {
+            u32 copyHalfwords = (block >> 8) + 1;
+            u32 count = copyHalfwords * 2;
+            if (dst + count > dstEnd)
+                count = dstEnd - dst;
+            memcpy(dst, frameData, count);
+            frameData += copyHalfwords * 2;
+            dst += count;
+        }
+    }
 }
 
 const u32 LZ77UnCompWRAMOptimized[1];

@@ -1,5 +1,7 @@
 #ifdef PORTABLE
 #include "global.h"
+#include "intro.h"
+#include "title_screen.h"
 #include "m4a.h"
 #include "gba/m4a_internal.h"
 #include "rtc.h"
@@ -8,16 +10,6 @@
 #include "librfu.h"
 #include "AgbRfu_LinkManager.h"
 
-// STUB: point d'entrée hôte SDL2 à brancher à l'Étape 5
-int main(void)
-{
-    return 0;
-}
-
-// STUB: SDL2 PPU/rendu non branché à l'Étape 4A
-void IntrMain(void)
-{
-}
 
 // STUB: audio/M4A non branché à l'Étape 4A
 bool8 gSoundInit = FALSE; // STUB: initialisation audio/M4A différée
@@ -59,14 +51,19 @@ void RtcGetInfo(struct SiiRtcInfo *rtc) {}
 u16 rfu_initializeAPI(u32 *APIBuffer, u16 size, IntrFunc *table, bool8 copy) { return 0; }
 
 // STUB: BIOS/syscalls hôte - implémentations matérielles différées
+bool32 MgbaOpen(void) { return FALSE; }
+void MgbaClose(void) {}
+void MgbaPrintf(s32 level, const char *pBuf, ...) {}
+void MgbaAssert(const char *pFile, s32 nLine, const char *pExpression, bool32 nStopProgram) {}
 void SiiRtcProtect(void) {}
 void SoftReset(u32 resetFlags) {}
-void VBlankIntrWait(void) {}
 void ReInitializeEWRAM(void) {}
-void BitUnPack(const void *src, void *dest, const void *args) {}
 char __iwram_end[1];
 char __rom_end[1];
-MainCallback gInitialMainCB2 = NULL;
+void gInitialMainCB2(void)
+{
+    CB2_InitCopyrightScreenAfterBootup();
+}
 
 // STUB: symboles ROM/header GBA absents sur l'hôte
 const u8 RomHeaderGameCode[4] = {0};
@@ -125,7 +122,7 @@ enum TimeOfDay GetTimeOfDay(void) { return 0; }
 enum TimeOfDay GetTimeOfDayForDex(void) { return 0; }
 
 // STUB: Flash SRAM hôte
-u16 IdentifyFlash(void) { return 1; }
+u16 IdentifyFlash(void) { return 0; }
 u32 ProgramFlashSectorAndVerify(u16 sector, u8 *src) { return 0; }
 void ReadFlash(u16 sector, u32 offset, u8 *dest, u32 size) { if (dest) for (u32 i=0;i<size;i++) dest[i]=0; }
 u16 SetFlashTimerIntr(u8 timer, void (**intr)(void)) { return 0; }

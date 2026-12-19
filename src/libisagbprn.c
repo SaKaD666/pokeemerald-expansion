@@ -215,17 +215,28 @@ void NoCashGBAAssert(const char *pFile, s32 nLine, const char *pExpression, bool
 
 bool32 MgbaOpen(void)
 {
+#ifdef PORTABLE
+    return FALSE;
+#else
     *REG_DEBUG_ENABLE = 0xC0DE;
     return *REG_DEBUG_ENABLE == 0x1DEA;
+#endif
 }
 
 void MgbaClose(void)
 {
+#ifdef PORTABLE
+    return;
+#else
     *REG_DEBUG_ENABLE = 0;
+#endif
 }
 
 void MgbaPrintf(s32 level, const char *ptr, ...)
 {
+#ifdef PORTABLE
+    return;
+#else
     va_list args;
 
     level &= 0x7;
@@ -239,10 +250,14 @@ void MgbaPrintf(s32 level, const char *ptr, ...)
     #endif
     va_end(args);
     *REG_DEBUG_FLAGS = level | 0x100;
+#endif
 }
 
 void MgbaAssert(const char *pFile, s32 nLine, const char *pExpression, bool32 nStopProgram)
 {
+#ifdef PORTABLE
+    return;
+#else
     if (nStopProgram)
     {
         MgbaPrintf(MGBA_LOG_ERROR, "ASSERTION FAILED  FILE=[%s] LINE=[%d]  EXP=[%s]", pFile, nLine, pExpression);
@@ -252,6 +267,7 @@ void MgbaAssert(const char *pFile, s32 nLine, const char *pExpression, bool32 nS
     {
         MgbaPrintf(MGBA_LOG_WARN, "WARING FILE=[%s] LINE=[%d]  EXP=[%s]", pFile, nLine, pExpression);
     }
+#endif
 }
 #endif
 #endif
