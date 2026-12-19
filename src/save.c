@@ -499,13 +499,16 @@ static u8 CopySaveSlotData(u16 sectorId, struct SaveSectorLocation *locations)
         ReadFlashSector(i + slotOffset, gReadWriteSector);
 
         id = gReadWriteSector->id;
+        if (gReadWriteSector->signature != SECTOR_SIGNATURE || id >= NUM_SECTORS_PER_SLOT)
+            continue;
+
         if (id == 0)
             gLastWrittenSector = i;
 
         checksum = CalculateChecksum(gReadWriteSector->data, locations[id].size);
 
         // Only copy data for sectors whose signature and checksum fields are correct
-        if (gReadWriteSector->signature == SECTOR_SIGNATURE && gReadWriteSector->checksum == checksum)
+        if (gReadWriteSector->checksum == checksum)
         {
             u16 j;
             for (j = 0; j < locations[id].size; j++)
@@ -534,8 +537,12 @@ static u8 GetSaveValidStatus(const struct SaveSectorLocation *locations)
         ReadFlashSector(i, gReadWriteSector);
         if (gReadWriteSector->signature == SECTOR_SIGNATURE)
         {
+            u16 id = gReadWriteSector->id;
+            if (id >= NUM_SECTORS_PER_SLOT)
+                continue;
+
             signatureValid = TRUE;
-            checksum = CalculateChecksum(gReadWriteSector->data, locations[gReadWriteSector->id].size);
+            checksum = CalculateChecksum(gReadWriteSector->data, locations[id].size);
             if (gReadWriteSector->checksum == checksum)
             {
                 saveSlot1Counter = gReadWriteSector->counter;
@@ -566,8 +573,12 @@ static u8 GetSaveValidStatus(const struct SaveSectorLocation *locations)
         ReadFlashSector(i + NUM_SECTORS_PER_SLOT, gReadWriteSector);
         if (gReadWriteSector->signature == SECTOR_SIGNATURE)
         {
+            u16 id = gReadWriteSector->id;
+            if (id >= NUM_SECTORS_PER_SLOT)
+                continue;
+
             signatureValid = TRUE;
-            checksum = CalculateChecksum(gReadWriteSector->data, locations[gReadWriteSector->id].size);
+            checksum = CalculateChecksum(gReadWriteSector->data, locations[id].size);
             if (gReadWriteSector->checksum == checksum)
             {
                 saveSlot2Counter = gReadWriteSector->counter;
@@ -930,7 +941,8 @@ u16 GetSaveBlocksPointersBaseOffset(void)
         ReadFlashSector(i + slotOffset, gReadWriteSector);
 
         // Base offset for SaveBlock2 is calculated using the trainer id
-        if (gReadWriteSector->id == SECTOR_ID_SAVEBLOCK2)
+        if (gReadWriteSector->signature == SECTOR_SIGNATURE
+         && gReadWriteSector->id == SECTOR_ID_SAVEBLOCK2)
             return sector->data[offsetof(struct SaveBlock2, playerTrainerId[0])] +
                    sector->data[offsetof(struct SaveBlock2, playerTrainerId[1])] +
                    sector->data[offsetof(struct SaveBlock2, playerTrainerId[2])] +

@@ -275,7 +275,11 @@
 	.if \requests_effects == 0
 	.4byte \func
 	.else
+	.if PORTABLE
+	.4byte \func
+	.else
 	.4byte \func + ROM_SIZE
+	.endif
 	.endif
 	.if \waitstate
 	waitstate implicit=1
@@ -288,7 +292,11 @@
 	.if \requests_effects == 0
 	.4byte \func
 	.else
+	.if PORTABLE
+	.4byte \func
+	.else
 	.4byte \func + ROM_SIZE
+	.endif
 	.endif
 	.endm
 

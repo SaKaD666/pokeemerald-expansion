@@ -5,7 +5,11 @@
 	.if \requests_effects == 0
 		.4byte \ptr
 	.else
+		.if PORTABLE
+		.4byte \ptr
+		.else
 		.4byte \ptr + ROM_SIZE
+		.endif
 	.endif
 .endif
 .set SPECIAL_WAITSTATE_\ptr, \waitstate

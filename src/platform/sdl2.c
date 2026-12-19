@@ -12,6 +12,8 @@ static SDL_Renderer *sdlRenderer;
 static SDL_Texture *sdlTexture;
 static u16 sKeys;
 static bool isRunning = true;
+static bool sTurbo = false;
+static u32 sTurboFrame;
 static Uint32 sLastVBlankTicks;
 
 extern void AgbMain(void);
@@ -57,6 +59,9 @@ static void ProcessEvents(void)
                 case SDL_SCANCODE_DOWN: mask = DPAD_DOWN; break;
                 case SDL_SCANCODE_LEFT: mask = DPAD_LEFT; break;
                 case SDL_SCANCODE_RIGHT: mask = DPAD_RIGHT; break;
+                case SDL_SCANCODE_SPACE:
+                    sTurbo = event.type == SDL_KEYDOWN;
+                    break;
                 default:
                     switch (event.key.keysym.sym)
                     {
@@ -70,6 +75,9 @@ static void ProcessEvents(void)
                         case SDLK_DOWN: mask = DPAD_DOWN; break;
                         case SDLK_LEFT: mask = DPAD_LEFT; break;
                         case SDLK_RIGHT: mask = DPAD_RIGHT; break;
+                        case SDLK_SPACE:
+                            sTurbo = event.type == SDL_KEYDOWN;
+                            break;
                         default: break;
                     }
                     break;
@@ -98,14 +106,21 @@ void VBlankIntrWait(void)
     RunDMAsAndVBlank();
     VDraw(sdlTexture);
 
-    SDL_RenderCopy(sdlRenderer, sdlTexture, NULL, NULL);
-    SDL_RenderPresent(sdlRenderer);
+    sTurboFrame++;
+    if (!sTurbo || (sTurboFrame & 3) == 0)
+    {
+        SDL_RenderCopy(sdlRenderer, sdlTexture, NULL, NULL);
+        SDL_RenderPresent(sdlRenderer);
+    }
 
-    Uint32 now = SDL_GetTicks();
-    Uint32 elapsed = sLastVBlankTicks == 0 ? 17 : now - sLastVBlankTicks;
-    if (elapsed < 16)
-        SDL_Delay(16 - elapsed);
-    sLastVBlankTicks = SDL_GetTicks();
+    if (!sTurbo)
+    {
+        Uint32 now = SDL_GetTicks();
+        Uint32 elapsed = sLastVBlankTicks == 0 ? 17 : now - sLastVBlankTicks;
+        if (elapsed < 16)
+            SDL_Delay(16 - elapsed);
+        sLastVBlankTicks = SDL_GetTicks();
+    }
 }
 
 void IntrMain(void)
@@ -128,7 +143,7 @@ int main(void)
         return 1;
     }
 
-    sdlRenderer = SDL_CreateRenderer(sdlWindow, -1, SDL_RENDERER_ACCELERATED);
+    sdlRenderer = SDL_CreateRenderer(sdlWindow, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
     if (sdlRenderer == NULL)
     {
         sdlRenderer = SDL_CreateRenderer(sdlWindow, -1, SDL_RENDERER_SOFTWARE);

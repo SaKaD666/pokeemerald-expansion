@@ -698,6 +698,11 @@ static bool8 MainState_Exit(void)
         else
             SetMainCallback2(sNamingScreen->returnCallback);
         DestroyTask(FindTaskIdByFunc(Task_NamingScreen));
+#ifdef PORTABLE
+        ResetVHBlank();
+        // Prevent sprite callbacks from reading freed naming-screen context.
+        ResetSpriteData();
+#endif
         FreeAllWindowBuffers();
         FREE_AND_SET_NULL(sNamingScreen);
     }

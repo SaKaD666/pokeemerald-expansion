@@ -784,7 +784,7 @@ inline static void GLYPH_COPY(u8 *windowTiles, u32 widthOffset, u32 x0, u32 y0, 
     if (width <= 0)
         return;
 
-    u32 widthMask = (1 << (width * 4)) - 1;
+    u32 widthMask = (width >= 8) ? 0xffffffffu : ((1u << (width * 4)) - 1u);
 
     u32 shift0 = (x0 % 8) * 4, shift8 = 32 - shift0;
 
@@ -801,13 +801,18 @@ inline static void GLYPH_COPY(u8 *windowTiles, u32 widthOffset, u32 x0, u32 y0, 
         mask = mask & 0x11111111;
         mask = mask * 0xF;
 
-        u32 pixels0 = pixels << shift0, pixels8 = pixels >> shift8;
-        u32 mask0 = mask << shift0, mask8 = mask >> shift8;
+        u32 pixels0 = pixels << shift0;
+        u32 mask0 = mask << shift0;
 
         u32 *alignedWindowTiles = (u32 *)((u8 *)alignedWindowTilesX + ((y / 8) * widthOffset) + ((y % 8) * 4));
 
         alignedWindowTiles[0] = (alignedWindowTiles[0] & ~mask0) | pixels0;
-        alignedWindowTiles[8] = (alignedWindowTiles[8] & ~mask8) | pixels8;
+        if (shift0 != 0)
+        {
+            u32 pixels8 = pixels >> shift8;
+            u32 mask8 = mask >> shift8;
+            alignedWindowTiles[8] = (alignedWindowTiles[8] & ~mask8) | pixels8;
+        }
     }
 }
 

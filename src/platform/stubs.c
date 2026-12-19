@@ -26,28 +26,6 @@ void m4aSoundVSync(void)
 {
 }
 
-// STUB: Flash SRAM non branchée à l'Étape 4A
-u16 (*EraseFlashSector)(u16) = NULL;
-u16 (*EraseFlashChip)(void) = NULL;
-u16 (*ProgramFlashByte)(u16, u32, u8) = NULL;
-u16 (*ProgramFlashSector)(u16, u8 *) = NULL;
-void RegisterRamReset(u32 resetFlags)
-{
-}
-
-u32 VerifyFlashSectorNBytes(u16 sectorNum, u8 *src, u32 n)
-{
-    return 0;
-}
-
-u32 VerifyFlashSector(u16 sectorNum, u8 *src)
-{
-    return 0;
-}
-
-// STUB: RTC non branchée à l'Étape 4A
-void RtcGetInfo(struct SiiRtcInfo *rtc) {}
-
 // STUB: Link/RFU non branchée à l'Étape 4A
 u16 rfu_initializeAPI(u32 *APIBuffer, u16 size, IntrFunc *table, bool8 copy) { return 0; }
 
@@ -104,29 +82,6 @@ void SetPokemonCryChorus(s8 x) {}
 void SetPokemonCryStereo(u32 x) {}
 void SetPokemonCryPriority(u8 x) {}
 struct MusicPlayerInfo *SetPokemonCryTone(struct ToneData *tone) { return &gMPlayInfo_SE1; }
-
-// STUB: RTC - heure locale fixe
-struct Time gLocalTime;
-const s32 sNumDaysInMonths[MONTH_COUNT] = {31,28,31,30,31,30,31,31,30,31,30,31};
-void RtcReset(void) {}
-void RtcInit(void) {}
-u16 RtcGetErrorStatus(void) { return 0; }
-u16 RtcGetDayCount(struct SiiRtcInfo *rtc) { return 0; }
-void RtcCalcLocalTime(void) {}
-void RtcInitLocalTimeOffset(s32 h, s32 m) {}
-void RtcCalcLocalTimeOffset(s32 d, s32 h, s32 m, s32 s) {}
-void CalcTimeDifference(struct Time *r, struct Time *a, struct Time *b) { if (r) r->seconds = 0; }
-u32 RtcGetLocalDayCount(void) { return 0; }
-bool8 IsLeapYear(u32 year) { return (year % 4 == 0) && ((year % 100 != 0) || (year % 400 == 0)); }
-bool8 IsBetweenHours(s32 h, s32 a, s32 b) { return h >= a && h <= b; }
-enum TimeOfDay GetTimeOfDay(void) { return 0; }
-enum TimeOfDay GetTimeOfDayForDex(void) { return 0; }
-
-// STUB: Flash SRAM hôte
-u16 IdentifyFlash(void) { return 0; }
-u32 ProgramFlashSectorAndVerify(u16 sector, u8 *src) { return 0; }
-void ReadFlash(u16 sector, u32 offset, u8 *dest, u32 size) { if (dest) for (u32 i=0;i<size;i++) dest[i]=0; }
-u16 SetFlashTimerIntr(u8 timer, void (**intr)(void)) { return 0; }
 
 // STUB: RFU/Link hôte
 struct RfuLinkStatus *gRfuLinkStatus = 0;
