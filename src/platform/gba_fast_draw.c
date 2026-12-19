@@ -134,7 +134,7 @@ static void RenderBGScanlineWinBlend(int bgNum, uint16_t control, uint16_t hoffs
 {
     unsigned int charBaseBlock = (control >> 2) & 3;
     unsigned int screenBaseBlock = (control >> 8) & 0x1F;
-    unsigned int bitsPerPixel = 4;//((control >> 7) & 1) ? 8 : 4;
+    unsigned int bitsPerPixel = ((control >> 7) & 1) ? 8 : 4;
     unsigned int mapWidth = bgMapSizes[control >> 14][0];
     unsigned int mapHeight = bgMapSizes[control >> 14][1];
     unsigned int mapWidthInPixels = mapWidth * 8;
@@ -169,7 +169,7 @@ static void RenderBGScanlineWinBlend(int bgNum, uint16_t control, uint16_t hoffs
     
     uint32_t lineTile = ((lineNum + voffs) & 0xFF) / 8;
     uint32_t firstTile = bgmap[lineTile*32] & 0x3FF;
-    uint32_t firstTileData = *(uint32_t*)&bgtiles[(firstTile * 32) + ((lineTile & 7) * bitsPerPixel)];
+    uint32_t firstTileData = *(uint32_t*)&bgtiles[(firstTile * (bitsPerPixel * 8)) + ((lineTile & 7) * bitsPerPixel)];
     if (firstTileData == 0 && mapWidthInPixels > 256)
     {
         for (uint32_t i = 1; i < 32; i++)
@@ -384,7 +384,7 @@ static void RenderBGScanlineWin(int bgNum, uint16_t control, uint16_t hoffs, uin
 {
     unsigned int charBaseBlock = (control >> 2) & 3;
     unsigned int screenBaseBlock = (control >> 8) & 0x1F;
-    unsigned int bitsPerPixel = 4;//((control >> 7) & 1) ? 8 : 4;
+    unsigned int bitsPerPixel = ((control >> 7) & 1) ? 8 : 4;
     unsigned int mapWidth = bgMapSizes[control >> 14][0];
     unsigned int mapHeight = bgMapSizes[control >> 14][1];
     unsigned int mapWidthInPixels = mapWidth * 8;
@@ -419,7 +419,7 @@ static void RenderBGScanlineWin(int bgNum, uint16_t control, uint16_t hoffs, uin
     
     uint32_t lineTile = ((lineNum + voffs) & 0xFF) / 8;
     uint32_t firstTile = bgmap[lineTile*32] & 0x3FF;
-    uint32_t firstTileData = *(uint32_t*)&bgtiles[(firstTile * 32) + ((lineTile & 7) * bitsPerPixel)];
+    uint32_t firstTileData = *(uint32_t*)&bgtiles[(firstTile * (bitsPerPixel * 8)) + ((lineTile & 7) * bitsPerPixel)];
     if (firstTileData == 0 && mapWidthInPixels > 256)
     {
         for (uint32_t i = 1; i < 32; i++)
@@ -619,7 +619,7 @@ static void RenderBGScanlineBlend(int bgNum, uint16_t control, uint16_t hoffs, u
 {
     unsigned int charBaseBlock = (control >> 2) & 3;
     unsigned int screenBaseBlock = (control >> 8) & 0x1F;
-    unsigned int bitsPerPixel = 4;//((control >> 7) & 1) ? 8 : 4;
+    unsigned int bitsPerPixel = ((control >> 7) & 1) ? 8 : 4;
     unsigned int mapWidth = bgMapSizes[control >> 14][0];
     unsigned int mapHeight = bgMapSizes[control >> 14][1];
     unsigned int mapWidthInPixels = mapWidth * 8;
@@ -654,7 +654,7 @@ static void RenderBGScanlineBlend(int bgNum, uint16_t control, uint16_t hoffs, u
     
     uint32_t lineTile = ((lineNum + voffs) & 0xFF) / 8;
     uint32_t firstTile = bgmap[lineTile*32] & 0x3FF;
-    uint32_t firstTileData = *(uint32_t*)&bgtiles[(firstTile * 32) + ((lineTile & 7) * bitsPerPixel)];
+    uint32_t firstTileData = *(uint32_t*)&bgtiles[(firstTile * (bitsPerPixel * 8)) + ((lineTile & 7) * bitsPerPixel)];
     if (firstTileData == 0 && mapWidthInPixels > 256)
     {
         for (uint32_t i = 1; i < 32; i++)
@@ -709,10 +709,10 @@ static void RenderBGScanlineBlend(int bgNum, uint16_t control, uint16_t hoffs, u
                 line[x] = pal[(paletteNum << 4) + (pixel)] | 0x8000;\
             break; \
         case 2: \
-            line[x] = alphaBrightnessIncrease(pal[(paletteNum << 4) + (pixel)]) | 0x8000; \
+            line[x] = alphaBrightnessIncrease(pal[(bitsPerPixel == 8 ? 0 : (paletteNum << 4)) + (pixel)]) | 0x8000; \
             break; \
         case 3: \
-            line[x] = alphaBrightnessDecrease(pal[(paletteNum << 4) + (pixel)]) | 0x8000; \
+            line[x] = alphaBrightnessDecrease(pal[(bitsPerPixel == 8 ? 0 : (paletteNum << 4)) + (pixel)]) | 0x8000; \
             break; } \
         mask[x] = 1 << bgNum; \
     }
@@ -724,7 +724,28 @@ static void RenderBGScanlineBlend(int bgNum, uint16_t control, uint16_t hoffs, u
     //if((*(uint32_t*)&bgtiles[tileLoc]) != 0)
     {
         //draw left most tile
-        if (entry & (1 << 10))
+        if (bitsPerPixel == 8)
+        {
+            if (entry & (1 << 10))
+            {
+                for (int i = visibleTilePixels; i < 8; i++)
+                {
+                    pixel = bgtiles[tileLoc + (7 - i)];
+                    writeBgPixel(pixel, x)
+                    x += 1;
+                }
+            }
+            else
+            {
+                for (int i = visibleTilePixels; i < 8; i++)
+                {
+                    pixel = bgtiles[tileLoc + i];
+                    writeBgPixel(pixel, x)
+                    x += 1;
+                }
+            }
+        }
+        else if (entry & (1 << 10))
         {
             for (int i = visibleTilePixels; i < 8; i++)
             {
@@ -770,29 +791,51 @@ static void RenderBGScanlineBlend(int bgNum, uint16_t control, uint16_t hoffs, u
             tileLoc = (tileNum * (bitsPerPixel * 8)) + (7 - tileY)*bitsPerPixel;
         else
             tileLoc = (tileNum * (bitsPerPixel * 8)) + tileY*bitsPerPixel;
-        uint32_t pixel32 = *(uint32_t*)&bgtiles[tileLoc];
-        if (pixel32 != 0) {
+        if (bitsPerPixel == 8)
+        {
             if (entry & (1 << 10))
             {
-                writeBgPixel(pixel32 >> 28, x)
-                writeBgPixel((pixel32 >> 24) & 0xF, x+1)
-                writeBgPixel((pixel32 >> 20) & 0xF, x+2)
-                writeBgPixel((pixel32 >> 16) & 0xF, x+3)
-                writeBgPixel((pixel32 >> 12) & 0xF, x+4)
-                writeBgPixel((pixel32 >> 8) & 0xF, x+5)
-                writeBgPixel((pixel32 >> 4) & 0xF, x+6)
-                writeBgPixel(pixel32 & 0xF, x+7)
+                for (int i = 0; i < 8; i++)
+                {
+                    pixel = bgtiles[tileLoc + (7 - i)];
+                    writeBgPixel(pixel, x + i)
+                }
             }
             else
             {
-                writeBgPixel(pixel32 & 0xF, x)
-                writeBgPixel((pixel32 >> 4) & 0xF, x+1)
-                writeBgPixel((pixel32 >> 8) & 0xF, x+2)
-                writeBgPixel((pixel32 >> 12) & 0xF, x+3)
-                writeBgPixel((pixel32 >> 16) & 0xF, x+4)
-                writeBgPixel((pixel32 >> 20) & 0xF, x+5)
-                writeBgPixel((pixel32 >> 24) & 0xF, x+6)
-                writeBgPixel(pixel32 >> 28, x+7)
+                for (int i = 0; i < 8; i++)
+                {
+                    pixel = bgtiles[tileLoc + i];
+                    writeBgPixel(pixel, x + i)
+                }
+            }
+        }
+        else
+        {
+            uint32_t pixel32 = *(uint32_t*)&bgtiles[tileLoc];
+            if (pixel32 != 0) {
+                if (entry & (1 << 10))
+                {
+                    writeBgPixel(pixel32 >> 28, x)
+                    writeBgPixel((pixel32 >> 24) & 0xF, x+1)
+                    writeBgPixel((pixel32 >> 20) & 0xF, x+2)
+                    writeBgPixel((pixel32 >> 16) & 0xF, x+3)
+                    writeBgPixel((pixel32 >> 12) & 0xF, x+4)
+                    writeBgPixel((pixel32 >> 8) & 0xF, x+5)
+                    writeBgPixel((pixel32 >> 4) & 0xF, x+6)
+                    writeBgPixel(pixel32 & 0xF, x+7)
+                }
+                else
+                {
+                    writeBgPixel(pixel32 & 0xF, x)
+                    writeBgPixel((pixel32 >> 4) & 0xF, x+1)
+                    writeBgPixel((pixel32 >> 8) & 0xF, x+2)
+                    writeBgPixel((pixel32 >> 12) & 0xF, x+3)
+                    writeBgPixel((pixel32 >> 16) & 0xF, x+4)
+                    writeBgPixel((pixel32 >> 20) & 0xF, x+5)
+                    writeBgPixel((pixel32 >> 24) & 0xF, x+6)
+                    writeBgPixel(pixel32 >> 28, x+7)
+                }
             }
         }
         x += 8;
@@ -808,7 +851,28 @@ static void RenderBGScanlineBlend(int bgNum, uint16_t control, uint16_t hoffs, u
         tileLoc = (tileNum * (bitsPerPixel * 8)) + (7 - tileY)*bitsPerPixel;
     else
         tileLoc = (tileNum * (bitsPerPixel * 8)) + tileY*bitsPerPixel;
-    if((*(uint32_t*)&bgtiles[tileLoc]) != 0)
+    if (bitsPerPixel == 8)
+    {
+        if (entry & (1 << 10))
+        {
+            for (int i = 0; i < visibleTilePixels; i++)
+            {
+                pixel = bgtiles[tileLoc + (7 - i)];
+                writeBgPixel(pixel, x)
+                x += 1;
+            }
+        }
+        else
+        {
+            for (int i = 0; i < visibleTilePixels; i++)
+            {
+                pixel = bgtiles[tileLoc + i];
+                writeBgPixel(pixel, x)
+                x += 1;
+            }
+        }
+    }
+    else if((*(uint32_t*)&bgtiles[tileLoc]) != 0)
     {
         if (entry & (1 << 10)) //horizontally flipped
         {
@@ -859,7 +923,7 @@ static void RenderBGScanlineNoEffect(int bgNum, uint16_t control, uint16_t hoffs
 {
     unsigned int charBaseBlock = (control >> 2) & 3;
     unsigned int screenBaseBlock = (control >> 8) & 0x1F;
-    unsigned int bitsPerPixel = 4;//((control >> 7) & 1) ? 8 : 4;
+    unsigned int bitsPerPixel = ((control >> 7) & 1) ? 8 : 4;
     unsigned int mapWidth = bgMapSizes[control >> 14][0];
     unsigned int mapHeight = bgMapSizes[control >> 14][1];
     unsigned int mapWidthInPixels = mapWidth * 8;
@@ -894,7 +958,7 @@ static void RenderBGScanlineNoEffect(int bgNum, uint16_t control, uint16_t hoffs
     
     uint32_t lineTile = ((lineNum + voffs) & 0xFF) / 8;
     uint32_t firstTile = bgmap[lineTile*32] & 0x3FF;
-    uint32_t firstTileData = *(uint32_t*)&bgtiles[(firstTile * 32) + ((lineTile & 7) * bitsPerPixel)];
+    uint32_t firstTileData = *(uint32_t*)&bgtiles[(firstTile * (bitsPerPixel * 8)) + ((lineTile & 7) * bitsPerPixel)];
     if (firstTileData == 0 && mapWidthInPixels > 256)
     {
         for (uint32_t i = 1; i < 32; i++)
@@ -942,7 +1006,7 @@ static void RenderBGScanlineNoEffect(int bgNum, uint16_t control, uint16_t hoffs
     
     #define writeBgPixel(pixel, x)  \
         if ( ((pixel)) != 0 ) { \
-            line[x] = pal[(paletteNum << 4) + (pixel)] | 0x8000; \
+            line[x] = pal[(bitsPerPixel == 8 ? 0 : (paletteNum << 4)) + (pixel)] | 0x8000; \
             mask[x] = 1 << bgNum; \
         } \
     
@@ -953,7 +1017,28 @@ static void RenderBGScanlineNoEffect(int bgNum, uint16_t control, uint16_t hoffs
     //if((*(uint32_t*)&bgtiles[tileLoc]) != 0)
     {
         //draw left most tile
-        if (entry & (1 << 10))
+        if (bitsPerPixel == 8)
+        {
+            if (entry & (1 << 10))
+            {
+                for (int i = visibleTilePixels; i < 8; i++)
+                {
+                    pixel = bgtiles[tileLoc + (7 - i)];
+                    writeBgPixel(pixel, x)
+                    x += 1;
+                }
+            }
+            else
+            {
+                for (int i = visibleTilePixels; i < 8; i++)
+                {
+                    pixel = bgtiles[tileLoc + i];
+                    writeBgPixel(pixel, x)
+                    x += 1;
+                }
+            }
+        }
+        else if (entry & (1 << 10))
         {
             for (int i = visibleTilePixels; i < 8; i++)
             {
@@ -999,29 +1084,51 @@ static void RenderBGScanlineNoEffect(int bgNum, uint16_t control, uint16_t hoffs
             tileLoc = (tileNum * (bitsPerPixel * 8)) + (7 - tileY)*bitsPerPixel;
         else
             tileLoc = (tileNum * (bitsPerPixel * 8)) + tileY*bitsPerPixel;
-        uint32_t pixel32 = *(uint32_t*)&bgtiles[tileLoc];
-        if (pixel32 != 0) {
+        if (bitsPerPixel == 8)
+        {
             if (entry & (1 << 10))
             {
-                writeBgPixel(pixel32 >> 28, x)
-                writeBgPixel((pixel32 >> 24) & 0xF, x+1)
-                writeBgPixel((pixel32 >> 20) & 0xF, x+2)
-                writeBgPixel((pixel32 >> 16) & 0xF, x+3)
-                writeBgPixel((pixel32 >> 12) & 0xF, x+4)
-                writeBgPixel((pixel32 >> 8) & 0xF, x+5)
-                writeBgPixel((pixel32 >> 4) & 0xF, x+6)
-                writeBgPixel(pixel32 & 0xF, x+7)
+                for (int i = 0; i < 8; i++)
+                {
+                    pixel = bgtiles[tileLoc + (7 - i)];
+                    writeBgPixel(pixel, x + i)
+                }
             }
             else
             {
-                writeBgPixel(pixel32 & 0xF, x)
-                writeBgPixel((pixel32 >> 4) & 0xF, x+1)
-                writeBgPixel((pixel32 >> 8) & 0xF, x+2)
-                writeBgPixel((pixel32 >> 12) & 0xF, x+3)
-                writeBgPixel((pixel32 >> 16) & 0xF, x+4)
-                writeBgPixel((pixel32 >> 20) & 0xF, x+5)
-                writeBgPixel((pixel32 >> 24) & 0xF, x+6)
-                writeBgPixel(pixel32 >> 28, x+7)
+                for (int i = 0; i < 8; i++)
+                {
+                    pixel = bgtiles[tileLoc + i];
+                    writeBgPixel(pixel, x + i)
+                }
+            }
+        }
+        else
+        {
+            uint32_t pixel32 = *(uint32_t*)&bgtiles[tileLoc];
+            if (pixel32 != 0) {
+                if (entry & (1 << 10))
+                {
+                    writeBgPixel(pixel32 >> 28, x)
+                    writeBgPixel((pixel32 >> 24) & 0xF, x+1)
+                    writeBgPixel((pixel32 >> 20) & 0xF, x+2)
+                    writeBgPixel((pixel32 >> 16) & 0xF, x+3)
+                    writeBgPixel((pixel32 >> 12) & 0xF, x+4)
+                    writeBgPixel((pixel32 >> 8) & 0xF, x+5)
+                    writeBgPixel((pixel32 >> 4) & 0xF, x+6)
+                    writeBgPixel(pixel32 & 0xF, x+7)
+                }
+                else
+                {
+                    writeBgPixel(pixel32 & 0xF, x)
+                    writeBgPixel((pixel32 >> 4) & 0xF, x+1)
+                    writeBgPixel((pixel32 >> 8) & 0xF, x+2)
+                    writeBgPixel((pixel32 >> 12) & 0xF, x+3)
+                    writeBgPixel((pixel32 >> 16) & 0xF, x+4)
+                    writeBgPixel((pixel32 >> 20) & 0xF, x+5)
+                    writeBgPixel((pixel32 >> 24) & 0xF, x+6)
+                    writeBgPixel(pixel32 >> 28, x+7)
+                }
             }
         }
         x += 8;
@@ -1037,7 +1144,28 @@ static void RenderBGScanlineNoEffect(int bgNum, uint16_t control, uint16_t hoffs
         tileLoc = (tileNum * (bitsPerPixel * 8)) + (7 - tileY)*bitsPerPixel;
     else
         tileLoc = (tileNum * (bitsPerPixel * 8)) + tileY*bitsPerPixel;
-    if((*(uint32_t*)&bgtiles[tileLoc]) != 0)
+    if (bitsPerPixel == 8)
+    {
+        if (entry & (1 << 10))
+        {
+            for (int i = 0; i < visibleTilePixels; i++)
+            {
+                pixel = bgtiles[tileLoc + (7 - i)];
+                writeBgPixel(pixel, x)
+                x += 1;
+            }
+        }
+        else
+        {
+            for (int i = 0; i < visibleTilePixels; i++)
+            {
+                pixel = bgtiles[tileLoc + i];
+                writeBgPixel(pixel, x)
+                x += 1;
+            }
+        }
+    }
+    else if((*(uint32_t*)&bgtiles[tileLoc]) != 0)
     {
         if (entry & (1 << 10)) //horizontally flipped
         {
@@ -2505,10 +2633,10 @@ static void DrawScanline(uint16_t *pixels, uint16_t vcount)
     //figure out if WIN1 masks on this scanline
     if (REG_DISPCNT & DISPCNT_WIN1_ON)
     {
-        WIN1bottom = (REG_WIN0V & 0xFF); //y2;
-        WIN1top = (REG_WIN0V & 0xFF00) >> 8; //y1;
-        WIN1right = (REG_WIN0H & 0xFF); //x2
-        WIN1left = (REG_WIN0H & 0xFF00) >> 8; //x1
+        WIN1bottom = (REG_WIN1V & 0xFF); //y2;
+        WIN1top = (REG_WIN1V & 0xFF00) >> 8; //y1;
+        WIN1right = (REG_WIN1H & 0xFF); //x2
+        WIN1left = (REG_WIN1H & 0xFF00) >> 8; //x1
         
         if (WIN1top > WIN1bottom) {
             if (vcount >= WIN1top || vcount < WIN1bottom)
