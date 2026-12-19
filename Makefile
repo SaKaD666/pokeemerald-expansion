@@ -372,7 +372,7 @@ endif
 C_SRCS_IN := $(wildcard $(C_SUBDIR)/*.c $(C_SUBDIR)/*/*.c $(C_SUBDIR)/*/*/*.c)
 C_SRCS := $(foreach src,$(C_SRCS_IN),$(if $(findstring .inc.c,$(src)),,$(src)))
 ifeq ($(PORTABLE),1)
-  C_SRCS := $(filter-out src/crt0.c src/decompress_asm.c src/libgcnmultiboot.c src/m4a_1.c src/rom_header.c src/m4a.c src/m4a_tables.c src/rtc.c src/siirtc.c src/librfu_intr.c src/librfu_rfu.c src/librfu_stwi.c src/librfu_sio32id.c src/AgbRfu_LinkManager.c src/agb_flash.c src/agb_flash_1m.c src/agb_flash_mx.c src/agb_flash_le.c,$(C_SRCS))
+  C_SRCS := $(filter-out src/crt0.c src/decompress_asm.c src/libgcnmultiboot.c src/m4a_1.c src/rom_header.c src/rtc.c src/siirtc.c src/librfu_intr.c src/librfu_rfu.c src/librfu_stwi.c src/librfu_sio32id.c src/AgbRfu_LinkManager.c src/agb_flash.c src/agb_flash_1m.c src/agb_flash_mx.c src/agb_flash_le.c,$(C_SRCS))
 endif
 C_OBJS := $(patsubst $(C_SUBDIR)/%.c,$(C_BUILDDIR)/%.o,$(C_SRCS))
 

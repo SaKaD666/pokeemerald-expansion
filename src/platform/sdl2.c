@@ -6,6 +6,7 @@
 #include "platform/dma.h"
 #include "platform/system.h"
 #include "main.h"
+#include "cgb_audio.h"
 
 static SDL_Window *sdlWindow;
 static SDL_Renderer *sdlRenderer;
@@ -15,11 +16,13 @@ static bool isRunning = true;
 static bool sTurbo = false;
 static u32 sTurboFrame;
 static Uint32 sLastVBlankTicks;
+static SDL_AudioDeviceID sAudioDevice;
 
 extern void AgbMain(void);
 extern void MainLoop(void);
 extern void DrawFrame(uint16_t *pixels);
 extern IntrFunc gIntrTable[];
+extern void m4aSoundVSync(void);
 
 void VDraw(SDL_Texture *texture)
 {
@@ -90,11 +93,18 @@ static void ProcessEvents(void)
     }
 }
 
+bool Platform_ShouldRunAudio(void)
+{
+    return !sTurbo || ((sTurboFrame & 3) == 0);
+}
+
 void VBlankIntrWait(void)
 {
     ProcessEvents();
     if (!isRunning)
     {
+        if (sAudioDevice != 0)
+            SDL_CloseAudioDevice(sAudioDevice);
         SDL_DestroyTexture(sdlTexture);
         SDL_DestroyRenderer(sdlRenderer);
         SDL_DestroyWindow(sdlWindow);
@@ -103,11 +113,13 @@ void VBlankIntrWait(void)
     }
 
     REG_VCOUNT = 161;
+    sTurboFrame++;
     RunDMAsAndVBlank();
+    if (Platform_ShouldRunAudio())
+        m4aSoundVSync();
     VDraw(sdlTexture);
 
-    sTurboFrame++;
-    if (!sTurbo || (sTurboFrame & 3) == 0)
+    if (Platform_ShouldRunAudio())
     {
         SDL_RenderCopy(sdlRenderer, sdlTexture, NULL, NULL);
         SDL_RenderPresent(sdlRenderer);
@@ -123,6 +135,12 @@ void VBlankIntrWait(void)
     }
 }
 
+void Platform_QueueAudio(float *audioBuffer, s32 byteCount)
+{
+    if (sAudioDevice != 0 && SDL_GetQueuedAudioSize(sAudioDevice) < 32768)
+        SDL_QueueAudio(sAudioDevice, audioBuffer, byteCount);
+}
+
 void IntrMain(void)
 {
     if (REG_IF & INTR_FLAG_VBLANK)
@@ -131,7 +149,7 @@ void IntrMain(void)
 
 int main(void)
 {
-    if (SDL_Init(SDL_INIT_VIDEO) < 0)
+    if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO) < 0)
         return 1;
 
     sdlWindow = SDL_CreateWindow("pokeemerald-expansion", SDL_WINDOWPOS_CENTERED,
@@ -168,7 +186,31 @@ int main(void)
         return 1;
     }
 
+    SDL_AudioSpec want, have;
+    SDL_zero(want);
+    want.freq = 42048;
+    want.format = AUDIO_F32;
+    want.channels = 2;
+    want.samples = 512;
+    cgb_audio_init(want.freq);
+    sAudioDevice = SDL_OpenAudioDevice(NULL, 0, &want, &have, 0);
+    if (sAudioDevice == 0)
+    {
+        fprintf(stderr, "SDL_OpenAudioDevice failed: %s\n", SDL_GetError());
+        SDL_DestroyTexture(sdlTexture);
+        SDL_DestroyRenderer(sdlRenderer);
+        SDL_DestroyWindow(sdlWindow);
+        SDL_Quit();
+        return 1;
+    }
+    if (have.format != AUDIO_F32)
+        fprintf(stderr, "SDL audio format negotiated as %u instead of AUDIO_F32\n", (unsigned)have.format);
+    SDL_PauseAudioDevice(sAudioDevice, 0);
+
     AgbMain();
+
+    if (sAudioDevice != 0)
+        SDL_CloseAudioDevice(sAudioDevice);
 
     SDL_DestroyTexture(sdlTexture);
     SDL_DestroyRenderer(sdlRenderer);

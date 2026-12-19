@@ -356,9 +356,15 @@ static void BufferCryWaveformSegment(void)
     s8 *buffer;
 
     if (gPcmDmaCounter < 2)
+#ifdef PORTABLE
+        baseBuffer = (s8 *)gSoundInfo.pcmBuffer;
+    else
+        baseBuffer = (s8 *)gSoundInfo.pcmBuffer + (gSoundInfo.pcmDmaPeriod + 1 - gPcmDmaCounter) * gSoundInfo.pcmSamplesPerVBlank;
+#else
         baseBuffer = gSoundInfo.pcmBuffer;
     else
         baseBuffer = gSoundInfo.pcmBuffer + (gSoundInfo.pcmDmaPeriod + 1 - gPcmDmaCounter) * gSoundInfo.pcmSamplesPerVBlank;
+#endif
 
     buffer = baseBuffer + PCM_DMA_BUF_SIZE;
     for (i = 0; i < ARRAY_COUNT(sDexCryScreen->cryWaveformBuffer); i++)

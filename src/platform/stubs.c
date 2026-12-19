@@ -12,20 +12,6 @@
 #include "AgbRfu_LinkManager.h"
 
 
-// STUB: audio/M4A non branché à l'Étape 4A
-bool8 gSoundInit = FALSE; // STUB: initialisation audio/M4A différée
-void m4aSoundInit(void)
-{
-}
-
-void m4aSoundMain(void)
-{
-}
-
-void m4aSoundVSync(void)
-{
-}
-
 // STUB: Link/RFU non branchée à l'Étape 4A
 u16 rfu_initializeAPI(u32 *APIBuffer, u16 size, IntrFunc *table, bool8 copy) { return 0; }
 
@@ -47,41 +33,6 @@ void gInitialMainCB2(void)
 // STUB: symboles ROM/header GBA absents sur l'hôte
 const u8 RomHeaderGameCode[4] = {0};
 const u8 RomHeaderSoftwareVersion = 0;
-
-// STUB: M4A/audio
-struct MusicPlayerInfo gMPlayInfo_BGM = {.status = 0xFFFF};
-struct MusicPlayerInfo gMPlayInfo_SE1;
-struct MusicPlayerInfo gMPlayInfo_SE2;
-struct MusicPlayerInfo gMPlayInfo_SE3;
-struct SoundInfo gSoundInfo;
-struct PokemonCrySong gPokemonCrySongs[2];
-void m4aMPlayAllStop(void) {}
-void m4aMPlayContinue(struct MusicPlayerInfo *x) {}
-void m4aMPlayFadeOut(struct MusicPlayerInfo *x, u16 speed) {}
-void m4aMPlayFadeOutTemporarily(struct MusicPlayerInfo *x, u16 speed) {}
-void m4aMPlayFadeIn(struct MusicPlayerInfo *x, u16 speed) {}
-void m4aMPlayImmInit(struct MusicPlayerInfo *x) {}
-void m4aMPlayTempoControl(struct MusicPlayerInfo *x, u16 tempo) {}
-void m4aMPlayVolumeControl(struct MusicPlayerInfo *x, u16 tracks, u16 volume) {}
-void m4aMPlayPitchControl(struct MusicPlayerInfo *x, u16 tracks, s16 pitch) {}
-void m4aMPlayPanpotControl(struct MusicPlayerInfo *x, u16 tracks, s8 pan) {}
-void m4aMPlayStop(struct MusicPlayerInfo *x) {}
-void m4aSongNumStart(u16 n) {}
-void m4aSongNumStartOrChange(u16 n) {}
-void m4aSongNumStop(u16 n) {}
-void m4aSoundVSyncOff(void) {}
-void m4aSoundVSyncOn(void) {}
-bool32 IsPokemonCryPlaying(struct MusicPlayerInfo *x) { return FALSE; }
-void SetPokemonCryVolume(u8 x) {}
-void SetPokemonCryPanpot(s8 x) {}
-void SetPokemonCryPitch(s16 x) {}
-void SetPokemonCryLength(u16 x) {}
-void SetPokemonCryRelease(u8 x) {}
-void SetPokemonCryProgress(u32 x) {}
-void SetPokemonCryChorus(s8 x) {}
-void SetPokemonCryStereo(u32 x) {}
-void SetPokemonCryPriority(u8 x) {}
-struct MusicPlayerInfo *SetPokemonCryTone(struct ToneData *tone) { return &gMPlayInfo_SE1; }
 
 // STUB: RFU/Link hôte
 struct RfuLinkStatus *gRfuLinkStatus = 0;
