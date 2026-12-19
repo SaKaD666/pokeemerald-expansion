@@ -17,16 +17,16 @@ $(shell mkdir -p $(SPECIAL_OUTDIRS) )
 $(SONG_BUILDDIR)/%.o: $(SONG_SUBDIR)/%.s $(EXPANSION_BATTLE_CONFIG)
 ifeq ($(PORTABLE),1)
 	@mkdir -p $(dir $@)
-	$(GAS_I386_SED) sound/MPlayDef.s > build/portable/sound/MPlayDef.s
-	$(GAS_I386_SED) $< | $(AS) $(ASFLAGS) -I build/portable/sound -I sound -o $@
+	$(GAS_I386_SED) sound/MPlayDef.s > build/$(PORTABLE_DIR)/sound/MPlayDef.s
+	$(GAS_I386_SED) $< | $(AS) $(ASFLAGS) -I build/$(PORTABLE_DIR)/sound -I sound -o $@
 else
 	$(AS) $(ASFLAGS) -I sound -o $@ $<
 endif
 $(MID_BUILDDIR)/%.o: $(MID_ASM_DIR)/%.s
 ifeq ($(PORTABLE),1)
 	@mkdir -p $(dir $@)
-	$(GAS_I386_SED) sound/MPlayDef.s > build/portable/sound/MPlayDef.s
-	$(GAS_I386_SED) $< | $(AS) $(ASFLAGS) -I build/portable/sound -I sound -o $@
+	$(GAS_I386_SED) sound/MPlayDef.s > build/$(PORTABLE_DIR)/sound/MPlayDef.s
+	$(GAS_I386_SED) $< | $(AS) $(ASFLAGS) -I build/$(PORTABLE_DIR)/sound -I sound -o $@
 else
 	$(AS) $(ASFLAGS) -I sound -o $@ $<
 endif

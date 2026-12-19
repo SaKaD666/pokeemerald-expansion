@@ -9,7 +9,7 @@
 
 	.macro printselectionstringfromtable ptr:req
 	.byte B_SCR_OP_PRINTSELECTIONSTRINGFROMTABLE
-	.4byte \ptr
+	ptrvalue \ptr
 	.endm
 
 	.macro typecalc
@@ -62,7 +62,7 @@
 
 	.macro printfromtable ptr:req
 	.byte B_SCR_OP_PRINTFROMTABLE
-	.4byte \ptr
+	ptrvalue \ptr
 	.endm
 
 	.macro seteffectprimary battler:req, effectBattler:req, moveEffect=0
@@ -84,14 +84,14 @@
 	.byte B_SCR_OP_TRYFAINTMON
 	.byte \battler
 	.byte FALSE
-	.4byte NULL
+	ptrvalue NULL
 	.endm
 
 	.macro tryfaintmon_spikes battler:req, instr:req
 	.byte B_SCR_OP_TRYFAINTMON
 	.byte \battler
 	.byte TRUE
-	.4byte \instr
+	ptrvalue \instr
 	.endm
 
 	.macro dofaintanimation battler:req
@@ -107,29 +107,29 @@
 	.macro jumpifstatus battler:req, flags:req, jumpInstr:req
 	.byte B_SCR_OP_JUMPIFSTATUS
 	.byte \battler
-	.4byte \flags
-	.4byte \jumpInstr
+	ptrvalue \flags
+	ptrvalue \jumpInstr
 	.endm
 
 	.macro jumpifvolatile battler:req, volatile:req, jumpInstr:req
 	.byte B_SCR_OP_JUMPIFVOLATILE
 	.byte \battler
 	.byte \volatile
-	.4byte \jumpInstr
+	ptrvalue \jumpInstr
 	.endm
 
 	.macro jumpifability battler:req, ability:req, jumpInstr:req
 	.byte B_SCR_OP_JUMPIFABILITY
 	.byte \battler
 	.2byte \ability
-	.4byte \jumpInstr
+	ptrvalue \jumpInstr
 	.endm
 
 	.macro jumpifsideaffecting battler:req, flags:req, jumpInstr:req
 	.byte B_SCR_OP_JUMPIFSIDEAFFECTING
 	.byte \battler
-	.4byte \flags
-	.4byte \jumpInstr
+	ptrvalue \flags
+	ptrvalue \jumpInstr
 	.endm
 
 	.macro jumpifstat battler:req, comparison:req, stat:req, value:req, jumpInstr:req
@@ -138,7 +138,7 @@
 	.byte \comparison
 	.byte \stat
 	.byte \value
-	.4byte \jumpInstr
+	ptrvalue \jumpInstr
 	.endm
 
 	.macro jumpifstatignorecontrary battler:req, comparison:req, stat:req, value:req, jumpInstr:req
@@ -147,7 +147,7 @@
 	.byte \comparison
 	.byte \stat
 	.byte \value
-	.4byte \jumpInstr
+	ptrvalue \jumpInstr
 	.endm
 
 	.macro jumpbasedontype battler:req, type:req, jumpIfType:req, jumpInstr:req
@@ -155,7 +155,7 @@
 	.byte \battler
 	.byte \type
 	.byte \jumpIfType
-	.4byte \jumpInstr
+	ptrvalue \jumpInstr
 	.endm
 
 	.macro jumpiftype battler:req, type:req, jumpInstr:req
@@ -173,121 +173,121 @@
 
 	.macro checkteamslost jumpInstr:req
 	.byte B_SCR_OP_CHECKTEAMSLOST
-	.4byte \jumpInstr
+	ptrvalue \jumpInstr
 	.endm
 
 	.macro goto instr:req
 	.byte B_SCR_OP_GOTO
-	.4byte \instr
+	ptrvalue \instr
 	.endm
 
 	.macro jumpifbyte comparison:req, bytePtr:req, value:req, jumpInstr:req
 	.byte B_SCR_OP_JUMPIFBYTE
 	.byte \comparison
-	.4byte \bytePtr
+	ptrvalue \bytePtr
 	.byte \value
-	.4byte \jumpInstr
+	ptrvalue \jumpInstr
 	.endm
 
 	.macro jumpifhalfword comparison:req, halfwordPtr:req, value:req, jumpInstr:req
 	.byte B_SCR_OP_JUMPIFHALFWORD
 	.byte \comparison
-	.4byte \halfwordPtr
+	ptrvalue \halfwordPtr
 	.2byte \value
-	.4byte \jumpInstr
+	ptrvalue \jumpInstr
 	.endm
 
 	.macro jumpifword comparison:req, wordPtr:req, value:req, jumpInstr:req
 	.byte B_SCR_OP_JUMPIFWORD
 	.byte \comparison
-	.4byte \wordPtr
-	.4byte \value
-	.4byte \jumpInstr
+	ptrvalue \wordPtr
+	ptrvalue \value
+	ptrvalue \jumpInstr
 	.endm
 
 	.macro jumpifarrayequal array1:req, array2:req, size:req, jumpInstr:req
 	.byte B_SCR_OP_JUMPIFARRAYEQUAL
-	.4byte \array1
-	.4byte \array2
+	ptrvalue \array1
+	ptrvalue \array2
 	.byte \size
-	.4byte \jumpInstr
+	ptrvalue \jumpInstr
 	.endm
 
 	.macro jumpifarraynotequal array1:req, array2:req, size:req, jumpInstr:req
 	.byte B_SCR_OP_JUMPIFARRAYNOTEQUAL
-	.4byte \array1
-	.4byte \array2
+	ptrvalue \array1
+	ptrvalue \array2
 	.byte \size
-	.4byte \jumpInstr
+	ptrvalue \jumpInstr
 	.endm
 
 	.macro setbyte bytePtr:req, value:req
 	.byte B_SCR_OP_SETBYTE
-	.4byte \bytePtr
+	ptrvalue \bytePtr
 	.byte \value
 	.endm
 
 	.macro addbyte bytePtr:req, value:req
 	.byte B_SCR_OP_ADDBYTE
-	.4byte \bytePtr
+	ptrvalue \bytePtr
 	.byte \value
 	.endm
 
 	.macro subbyte bytePtr:req, value:req
 	.byte B_SCR_OP_SUBBYTE
-	.4byte \bytePtr
+	ptrvalue \bytePtr
 	.byte \value
 	.endm
 
 	.macro copyarray dest:req, src:req, size:req
 	.byte B_SCR_OP_COPYARRAY
-	.4byte \dest
-	.4byte \src
+	ptrvalue \dest
+	ptrvalue \src
 	.byte \size
 	.endm
 
 	.macro copyarraywithindex dest:req, src:req, indexPtr:req, size:req
 	.byte B_SCR_OP_COPYARRAYWITHINDEX
-	.4byte \dest
-	.4byte \src
-	.4byte \indexPtr
+	ptrvalue \dest
+	ptrvalue \src
+	ptrvalue \indexPtr
 	.byte \size
 	.endm
 
 	.macro orbyte bytePtr:req, value:req
 	.byte B_SCR_OP_ORBYTE
-	.4byte \bytePtr
+	ptrvalue \bytePtr
 	.byte \value
 	.endm
 
 	.macro orhalfword halfwordPtr:req, value:req
 	.byte B_SCR_OP_ORHALFWORD
-	.4byte \halfwordPtr
+	ptrvalue \halfwordPtr
 	.2byte \value
 	.endm
 
 	.macro orword wordPtr:req, value:req
 	.byte B_SCR_OP_ORWORD
-	.4byte \wordPtr
-	.4byte \value
+	ptrvalue \wordPtr
+	ptrvalue \value
 	.endm
 
 	.macro bicbyte bytePtr:req, value:req
 	.byte B_SCR_OP_BICBYTE
-	.4byte \bytePtr
+	ptrvalue \bytePtr
 	.byte \value
 	.endm
 
 	.macro bichalfword halfwordPtr:req, value:req
 	.byte B_SCR_OP_BICHALFWORD
-	.4byte \halfwordPtr
+	ptrvalue \halfwordPtr
 	.2byte \value
 	.endm
 
 	.macro bicword wordPtr:req, value:req
 	.byte B_SCR_OP_BICWORD
-	.4byte \wordPtr
-	.4byte \value
+	ptrvalue \wordPtr
+	ptrvalue \value
 	.endm
 
 	.macro pause frames:req
@@ -321,13 +321,13 @@
 
 	.macro call instr:req
 	.byte B_SCR_OP_CALL
-	.4byte \instr
+	ptrvalue \instr
 	.endm
 
 	.macro jumpifabilitypresent ability:req, jumpInstr:req
 	.byte B_SCR_OP_JUMPIFABILITYPRESENT
 	.2byte \ability
-	.4byte \jumpInstr
+	ptrvalue \jumpInstr
 	.endm
 
 	.macro endselectionscript
@@ -338,21 +338,21 @@
 	.byte B_SCR_OP_PLAYANIMATION
 	.byte \battler
 	.byte \animId
-	.4byte \argPtr
+	ptrvalue \argPtr
 	.endm
 
 	.macro playanimation_var battler:req, animIdPtr:req, argPtr=NULL
 	.byte B_SCR_OP_PLAYANIMATION_VAR
 	.byte \battler
-	.4byte \animIdPtr
-	.4byte \argPtr
+	ptrvalue \animIdPtr
+	ptrvalue \argPtr
 	.endm
 
 	.macro jumpfifsemiinvulnerable battler:req, state:req, jumpInstr:req
 	.byte B_SCR_OP_JUMPFIFSEMIINVULNERABLE
 	.byte \battler
 	.byte \state
-	.4byte \jumpInstr
+	ptrvalue \jumpInstr
 	.endm
 
 	.macro trainerslidein position:req
@@ -422,13 +422,13 @@
 	.macro jumpifcantswitch battler:req, jumpInstr:req
 	.byte B_SCR_OP_JUMPIFCANTSWITCH
 	.byte \battler
-	.4byte \jumpInstr
+	ptrvalue \jumpInstr
 	.endm
 
 	.macro openpartyscreen battler:req, failInstr:req
 	.byte B_SCR_OP_OPENPARTYSCREEN
 	.byte \battler
-	.4byte \failInstr
+	ptrvalue \failInstr
 	.endm
 
 	.macro switchhandleorder battler:req, state:req
@@ -473,19 +473,19 @@
 
 	.macro handlelearnnewmove learnedMoveInstr:req, nothingToLearnInstr:req, isFirstMove:req
 	.byte B_SCR_OP_HANDLELEARNNEWMOVE
-	.4byte \learnedMoveInstr
-	.4byte \nothingToLearnInstr
+	ptrvalue \learnedMoveInstr
+	ptrvalue \nothingToLearnInstr
 	.byte \isFirstMove
 	.endm
 
 	.macro yesnoboxlearnmove forgotMoveInstr:req
 	.byte B_SCR_OP_YESNOBOXLEARNMOVE
-	.4byte \forgotMoveInstr
+	ptrvalue \forgotMoveInstr
 	.endm
 
 	.macro yesnoboxstoplearningmove noInstr:req
 	.byte B_SCR_OP_YESNOBOXSTOPLEARNINGMOVE
-	.4byte \noInstr
+	ptrvalue \noInstr
 	.endm
 
 	.macro hitanimation battler:req
@@ -529,7 +529,7 @@
 	.macro statusanimation battler:req, status=0, isVolatile=FALSE
 	.byte B_SCR_OP_STATUSANIMATION
 	.byte \battler
-	.4byte \status
+	ptrvalue \status
 	.byte \isVolatile
 	.endm
 
@@ -543,7 +543,7 @@
 
 	.macro getpossiblenexttarget jumpInstr:req
 	.byte B_SCR_OP_GETPOSSIBLENEXTTARGET
-	.4byte \jumpInstr
+	ptrvalue \jumpInstr
 	.endm
 
 	.macro yesnobox
@@ -591,7 +591,7 @@
 
 	.macro jumpifplayerran jumpInstr:req
 	.byte B_SCR_OP_JUMPIFPLAYERRAN
-	.4byte \jumpInstr
+	ptrvalue \jumpInstr
 	.endm
 
 	.macro hpthresholds battler:req
@@ -618,7 +618,7 @@
 
 	.macro jumpifnexttargetvalid jumpInstr:req
 	.byte B_SCR_OP_JUMPIFNEXTTARGETVALID
-	.4byte \jumpInstr
+	ptrvalue \jumpInstr
 	.endm
 
 	.macro manipulatedamage mode:req
@@ -628,7 +628,7 @@
 
 	.macro twoturnmoveschargestringandanimation
 	.byte B_SCR_OP_TWOTURNMOVESCHARGESTRINGANDANIMATION
-	.4byte 1f @animation then attack string
+	ptrvalue 1f @animation then attack string
 	@default - attack string then animation
 	printsavedstring
 	waitmessage B_WAIT_TIME_LONG
@@ -649,7 +649,7 @@
 
 	.macro forcerandomswitch failInstr:req
 	.byte B_SCR_OP_FORCERANDOMSWITCH
-	.4byte \failInstr
+	ptrvalue \failInstr
 	.endm
 
 	.macro givepaydaymoney
@@ -663,7 +663,7 @@
 
 	.macro tryinfatuating failInstr:req
 	.byte B_SCR_OP_TRYINFATUATING
-	.4byte \failInstr
+	ptrvalue \failInstr
 	.endm
 
 	.macro updatestatusicon battler:req
@@ -690,12 +690,12 @@
 
 	.macro painsplitdmgcalc failInstr:req
 	.byte B_SCR_OP_PAINSPLITDMGCALC
-	.4byte \failInstr
+	ptrvalue \failInstr
 	.endm
 
 	.macro tryspiteppreduce failInstr:req
 	.byte B_SCR_OP_TRYSPITEPPREDUCE
-	.4byte \failInstr
+	ptrvalue \failInstr
 	.endm
 
 	.macro healpartystatus
@@ -712,17 +712,17 @@
 	.macro jumpifconfusedandstatmaxed stat:req, jumpInstr:req
 	.byte B_SCR_OP_JUMPIFCONFUSEDANDSTATMAXED
 	.byte \stat
-	.4byte \jumpInstr
+	ptrvalue \jumpInstr
 	.endm
 
 	.macro setembargo failInstr:req
 	.byte B_SCR_OP_SETEMBARGO
-	.4byte \failInstr
+	ptrvalue \failInstr
 	.endm
 
 	.macro jumpifnopursuitswitchdmg jumpInstr:req
 	.byte B_SCR_OP_JUMPIFNOPURSUITSWITCHDMG
-	.4byte \jumpInstr
+	ptrvalue \jumpInstr
 	.endm
 
 	.macro tryactivateitem battler:req, flag:req
@@ -746,7 +746,7 @@
 
 	.macro trymemento failInstr:req
 	.byte B_SCR_OP_TRYMEMENTO
-	.4byte \failInstr
+	ptrvalue \failInstr
 	.endm
 
 	.macro setforcedtarget
@@ -755,19 +755,19 @@
 
 	.macro trysethelpinghand failInstr:req
 	.byte B_SCR_OP_TRYSETHELPINGHAND
-	.4byte \failInstr
+	ptrvalue \failInstr
 	.endm
 
 	.macro tryswapabilities failInstr:req
 	.byte B_SCR_OP_TRYSWAPABILITIES
-	.4byte \failInstr
+	ptrvalue \failInstr
 	.endm
 
 	.macro trysetvolatile battler:req, _volatile:req, failInstr:req
 	.byte B_SCR_OP_TRYSETVOLATILE
 	.byte \battler
 	.byte \_volatile
-	.4byte \failInstr
+	ptrvalue \failInstr
 	.endm
 
 	.macro switchoutabilities battler:req
@@ -778,7 +778,7 @@
 	.macro jumpifhasnohp battler:req, jumpInstr:req
 	.byte B_SCR_OP_JUMPIFHASNOHP
 	.byte \battler
-	.4byte \jumpInstr
+	ptrvalue \jumpInstr
 	.endm
 
 	.macro pickup
@@ -787,7 +787,7 @@
 
 	.macro tryrecycleitem failInstr:req
 	.byte B_SCR_OP_TRYRECYCLEITEM
-	.4byte \failInstr
+	ptrvalue \failInstr
 	.endm
 
 	.macro snatchsetbattlers
@@ -800,12 +800,12 @@
 
 	.macro givecaughtmon passInstr:req
 	.byte B_SCR_OP_GIVECAUGHTMON
-	.4byte \passInstr
+	ptrvalue \passInstr
 	.endm
 
 	.macro trysetcaughtmondexflags failInstr:req
 	.byte B_SCR_OP_TRYSETCAUGHTMONDEXFLAGS
-	.4byte \failInstr
+	ptrvalue \failInstr
 	.endm
 
 	.macro displaydexinfo
@@ -873,7 +873,7 @@
 
 	.macro callnative func:req
 	.byte B_SCR_OP_CALLNATIVE
-	.4byte \func
+	ptrvalue \func
 	.endm
 
 	.macro savetarget
@@ -907,19 +907,19 @@
 	.macro jumpifmorethanhalfHP battler:req, jumpInstr:req
 	callnative BS_JumpIfMoreThanHalfHP
 	.byte \battler
-	.4byte \jumpInstr
+	ptrvalue \jumpInstr
 	.endm
 
 	.macro itemrestorehp jumpInstr:req, restoreBattlerInstr:req
 	callnative BS_ItemRestoreHP
-	.4byte \jumpInstr
-	.4byte \restoreBattlerInstr
+	ptrvalue \jumpInstr
+	ptrvalue \restoreBattlerInstr
 	.endm
 
 	.macro itemcurestatus jumpInstr:req, restoreBattlerInstr:req
 	callnative BS_ItemCureStatus
-	.4byte \jumpInstr
-	.4byte \restoreBattlerInstr
+	ptrvalue \jumpInstr
+	ptrvalue \restoreBattlerInstr
 	.endm
 
 	.macro itemincreasestat
@@ -953,24 +953,24 @@
 	.macro checkparentalbondcounter counter:req, ptr:req
 	callnative BS_CheckParentalBondCounter
 	.byte \counter
-	.4byte \ptr
+	ptrvalue \ptr
 	.endm
 
 	.macro jumpifcantloseitem ptr:req
 	callnative BS_JumpIfCantLoseItem
-	.4byte \ptr
+	ptrvalue \ptr
 	.endm
 
 	.macro setterrain failInstr:req
 	callnative BS_SetTerrain
-	.4byte \failInstr
+	ptrvalue \failInstr
 	.endm
 
 	.macro jumpifterrainaffected battler:req, terrainFlags:req, jumpInstr:req
 	callnative BS_JumpIfTerrainAffected
 	.byte \battler
 	.byte \terrainFlags
-	.4byte \jumpInstr
+	ptrvalue \jumpInstr
 	.endm
 
 	.macro updatedynamax
@@ -979,7 +979,7 @@
 
 	.macro jumpiftargetdynamaxed, ptr:req
 	callnative BS_JumpIfDynamaxed
-	.4byte \ptr
+	ptrvalue \ptr
 	.endm
 
 	.macro undodynamax battler:req
@@ -1002,7 +1002,7 @@
 	.macro trydefog clear:req, failInstr:req
 	callnative BS_TryDefog
 	.byte \clear
-	.4byte \failInstr
+	ptrvalue \failInstr
 	.endm
 
 	.macro trytriggerstatusform
@@ -1011,13 +1011,13 @@
 
 	.macro tryupperhand failInstr:req
 	callnative BS_TryUpperHand
-	.4byte \failInstr
+	ptrvalue \failInstr
 	.endm
 
 	.macro trytidyup clear:req, jumpInstr:req
 	callnative BS_TryTidyUp
 	.byte \clear
-	.4byte \jumpInstr
+	ptrvalue \jumpInstr
 	.endm
 
 	.macro removeweather
@@ -1031,7 +1031,7 @@
 	.macro trywindriderpower battler:req, failInstr:req
 	callnative BS_TryWindRiderPower
 	.byte \battler
-	.4byte \failInstr
+	ptrvalue \failInstr
 	.endm
 
 	.macro activateweatherchangeabilities battler:req
@@ -1055,13 +1055,13 @@
 	.macro jumpifblockedbysoundproof battler:req, failInstr:req
 	callnative BS_JumpIfBlockedBySoundproof
 	.byte \battler
-	.4byte \failInstr
+	ptrvalue \failInstr
 	.endm
 
 	.macro jumpifcommanderactive battler:req, jumpInstr:req
 	callnative BS_JumpIfCommanderActive
 	.byte \battler
-	.4byte \jumpInstr
+	ptrvalue \jumpInstr
 	.endm
 
 	.macro checkpokeflute
@@ -1082,14 +1082,14 @@
 
 	.macro jumpifmoveresultflags flags:req failInstr:req
 	callnative BS_JumpIfMoveResultFlags
-	.4byte \flags
-	.4byte \failInstr
+	ptrvalue \flags
+	ptrvalue \failInstr
 	.endm
 
 	.macro jumpifcangigantamax battler:req, jumpInstr:req
 	callnative BS_JumpIfCanGigantamax
 	.byte \battler
-	.4byte \jumpInstr
+	ptrvalue \jumpInstr
 	.endm
 
 	.macro restoresavedmove
@@ -1198,7 +1198,7 @@
 	.macro jumpifabilitycantbereactivated battler:req, jumpInstr:req
 	callnative BS_JumpIfAbilityCantBeReactivated
 	.byte \battler
-	.4byte \jumpInstr
+	ptrvalue \jumpInstr
 	.endm
 
 	.macro tryactivateabilityshield battler:req
@@ -1209,7 +1209,7 @@
 	.macro jumpifabsent battler:req, jumpInstr:req
 	callnative BS_JumpIfAbsent
 	.byte \battler
-	.4byte \jumpInstr
+	ptrvalue \jumpInstr
 	.endm
 
 	.macro jumpifnoholdeffect battler:req, holdEffect:req, jumpInstr:req
@@ -1220,14 +1220,14 @@
 	callnative BS_JumpIfHoldEffect
 	.byte \battler
 	.byte \holdEffect
-	.4byte \jumpInstr
+	ptrvalue \jumpInstr
 	.byte \equal
 	.endm
 
 	.macro jumpifnoally battler:req, jumpInstr:req
 	callnative BS_JumpIfNoAlly
 	.byte \battler
-	.4byte \jumpInstr
+	ptrvalue \jumpInstr
 	.endm
 
 	.macro setlastuseditem battler:req
@@ -1403,7 +1403,7 @@
 
 	.macro setluckychant failInstr:req
 	callnative BS_SetLuckyChant
-	.4byte \failInstr
+	ptrvalue \failInstr
 	.endm
 
 	.macro setlastusedability
@@ -1431,7 +1431,7 @@
 
 	.macro jumpiftargetally jumpInstr:req
 	callnative BS_JumpIfTargetAlly
-	.4byte \jumpInstr
+	ptrvalue \jumpInstr
 	.endm
 
 	.macro curestatus battler:req
@@ -1461,13 +1461,13 @@
 	.macro tryroomservice battler:req, failInstr:req
 	callnative BS_TryRoomService
 	.byte \battler
-	.4byte \failInstr
+	ptrvalue \failInstr
 	.endm
 
 	.macro tryterrainseed battler:req, failInstr:req
 	callnative BS_TryTerrainSeed
 	.byte \battler
-	.4byte \failInstr
+	ptrvalue \failInstr
 	.endm
 
 	.macro makeinvisible battler:req
@@ -1477,18 +1477,18 @@
 
 	.macro jumpifteamhealthy jumpInstr:req
 	callnative BS_JumpIfTeamHealthy
-	.4byte \jumpInstr
+	ptrvalue \jumpInstr
 	.endm
 
 	.macro tryhealquarterhealth battler:req, failInstr:req
 	callnative BS_TryHealQuarterHealth
 	.byte \battler
-	.4byte \failInstr
+	ptrvalue \failInstr
 	.endm
 
 	.macro jumpifpranksterblocked jumpInstr:req
 	callnative BS_JumpIfPranksterBlocked
-	.4byte \jumpInstr
+	ptrvalue \jumpInstr
 	.endm
 
 	.macro trytoclearprimalweather
@@ -1509,18 +1509,18 @@
 	.macro jumpifweatheraffected flags:req, jumpInstr:req
 	callnative BS_JumpIfWeatherAffected
 	.2byte \flags
-	.4byte \jumpInstr
+	ptrvalue \jumpInstr
 	.endm
 
 	.macro jumpifspecies species:req, jumpInstr:req
 	callnative BS_JumpIfSpecies
 	.2byte \species
-	.4byte \jumpInstr
+	ptrvalue \jumpInstr
 	.endm
 
 	.macro cutonethirdhpandraisestats failInstr:req
 	callnative BS_CutOneThirdHpAndRaiseStats
-	.4byte \failInstr
+	ptrvalue \failInstr
 	.endm
 
 	.macro tryresetnegativestatstages
@@ -1572,7 +1572,7 @@
 
 	.macro jumpifnowhiteout jumpInstr:req
 	callnative BS_JumpIfNoWhiteOut
-	.4byte \jumpInstr
+	ptrvalue \jumpInstr
 	.endm
 
 	.macro tryboosterenergy onFieldStatus:req
@@ -1584,7 +1584,7 @@
 	callnative BS_JumpIfGenConfigLowerThan
 	.2byte \tag
 	.byte \gen
-	.4byte \jumpInstr
+	ptrvalue \jumpInstr
 	.endm
 
 	.macro tryactivateabilitywithabilityshield battler:req, switchedItems=FALSE
@@ -1607,7 +1607,7 @@
 
 	.macro jumpifnoballs jumpInstr:req
 	callnative BS_JumpIfNoBalls
-	.4byte \jumpInstr
+	ptrvalue \jumpInstr
 	.endm
 
 	.macro handlefailedvictorycatch
@@ -1633,14 +1633,14 @@
 
 	.macro jumpifnotendofsafari jumpInstr:req
 	callnative BS_JumpIfNotEndOfSafari
-	.4byte \jumpInstr
+	ptrvalue \jumpInstr
 	.endm
 
 	.macro jumpifterrain comparison:req, terrain:req, jumpInstr:req
 	.byte B_SCR_OP_JUMPIFTERRAIN
 	.byte \comparison
 	.byte \terrain
-	.4byte \jumpInstr
+	ptrvalue \jumpInstr
 	.endm
 
 	.macro trydomoveeffectsbeforemoves

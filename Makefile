@@ -25,6 +25,16 @@ MAKER_CODE  := 01
 REVISION    := 0
 KEEP_TEMPS  ?= 0
 PORTABLE    ?= 0
+IS64BIT     ?= 0
+ifeq ($(IS64BIT),1)
+  BIT_WIDTH := 64
+  PORTABLE_DIR := portable64
+  CFLAGS64 := -m64 -DVER_64BIT
+else
+  BIT_WIDTH := 32
+  PORTABLE_DIR := portable
+  CFLAGS64 := -m32
+endif
 TARGET_OS   ?= LINUX
 TILE_RENDERER ?= RENDERER_EASY_DRAW
 
@@ -32,13 +42,13 @@ ifeq ($(PORTABLE),1)
 MODERN := 1
 UBFIX := 1
 NONMATCHING := 1
-BUILD_DIR := build/portable
+BUILD_DIR := build/$(PORTABLE_DIR)
 endif
 
 # `File name`.gba
 FILE_NAME := poke$(BUILD_NAME)
 ifeq ($(PORTABLE),1)
-BUILD_DIR := build/portable
+BUILD_DIR := build/$(PORTABLE_DIR)
 else
 BUILD_DIR := build
 endif
@@ -272,17 +282,17 @@ AUTO_GEN_TARGETS :=
 include make_tools.mk
 portable-object:
 	@if test -z "$(SRC)"; then echo "Usage: make PORTABLE=1 portable-object SRC=src/foo.c"; exit 2; fi
-	@mkdir -p build/portable/$(dir $(SRC)) build/portable/assets
-	$(CPP) $(CPPFLAGS) $(SRC) | $(PREPROC) -i -g build/portable/assets $(SRC) charmap.txt | gcc -m32 -g -fno-strict-aliasing -fwrapv -O$(O_LEVEL) -std=gnu17 -Wall $(shell pkg-config --cflags sdl2) -x c -c - -o build/portable/$(SRC:.c=.o)
+	@mkdir -p build/$(PORTABLE_DIR)/$(dir $(SRC)) build/$(PORTABLE_DIR)/assets
+	$(CPP) $(CPPFLAGS) $(SRC) | $(PREPROC) -i -g build/$(PORTABLE_DIR)/assets $(SRC) charmap.txt | gcc $(CFLAGS64) -g -fno-strict-aliasing -fwrapv -O$(O_LEVEL) -std=gnu17 -Wall $(shell pkg-config --cflags sdl2) -x c -c - -o build/$(PORTABLE_DIR)/$(SRC:.c=.o)
 
 portable-asm:
 	@if test -z "$(SRC)"; then echo "Usage: make PORTABLE=1 portable-asm SRC=data/foo.s"; exit 2; fi
-	@mkdir -p build/portable/$(dir $(SRC)) build/portable/assets build/portable/sound
+	@mkdir -p build/$(PORTABLE_DIR)/$(dir $(SRC)) build/$(PORTABLE_DIR)/assets build/$(PORTABLE_DIR)/sound
 	@if echo "$(SRC)" | grep -q '^sound/'; then \
-		$(GAS_I386_SED) sound/MPlayDef.s > build/portable/sound/MPlayDef.s; \
-		$(GAS_I386_SED) $(SRC) | $(AS) $(ASFLAGS) -I build/portable/sound -I sound -o build/portable/$(SRC:.s=.o); \
+		$(GAS_I386_SED) sound/MPlayDef.s > build/$(PORTABLE_DIR)/sound/MPlayDef.s; \
+		$(GAS_I386_SED) $(SRC) | $(AS) $(ASFLAGS) -I build/$(PORTABLE_DIR)/sound -I sound -o build/$(PORTABLE_DIR)/$(SRC:.s=.o); \
 	else \
-		$(PREPROC) $(SRC) charmap.txt | $(CPP) $(CPPFLAGS) $(INCLUDE_SCANINC_ARGS) - | $(PREPROC) -ie $(SRC) charmap.txt | $(GAS_I386_SED) | $(AS) $(ASFLAGS) -o build/portable/$(SRC:.s=.o); \
+		$(PREPROC) $(SRC) charmap.txt | $(CPP) $(CPPFLAGS) $(INCLUDE_SCANINC_ARGS) - | $(PREPROC) -ie $(SRC) charmap.txt | $(GAS_I386_SED) | $(AS) $(ASFLAGS) -o build/$(PORTABLE_DIR)/$(SRC:.s=.o); \
 	fi
 
 .PHONY: portable-object
@@ -558,7 +568,7 @@ $(C_BUILDDIR)/mining_minigame.d: $(C_SUBDIR)/mining_minigame.c $(DATA_SRC_SUBDIR
 # As a side effect, they're evaluated immediately instead of when the rule is invoked.
 # It doesn't look like $(shell) can be deferred so there might not be a better way (Icedude_907: there is soon).
 
-RENDERER_STAMP := build/portable/.tile_renderer.stamp
+RENDERER_STAMP := build/$(PORTABLE_DIR)/.tile_renderer.stamp
 $(RENDERER_STAMP): FORCE
 	@mkdir -p $(dir $@)
 	@echo "$(TILE_RENDERER)" | cmp -s - $@ || echo "$(TILE_RENDERER)" > $@
@@ -566,13 +576,13 @@ $(RENDERER_STAMP): FORCE
 $(C_BUILDDIR)/platform/%.o: $(C_SUBDIR)/platform/%.c $(RENDERER_STAMP)
 ifeq ($(PORTABLE),1)
 	@mkdir -p $(dir $@)
-	gcc -m32 -g -fno-strict-aliasing -fwrapv -O$(O_LEVEL) -std=gnu17 -Wall -iquote include -DPORTABLE -DPLATFORM_SDL2 -D$(TILE_RENDERER) -D$(GAME_VERSION) $(shell pkg-config --cflags sdl2) -c $< -o $@
+	gcc $(CFLAGS64) -g -fno-strict-aliasing -fwrapv -O$(O_LEVEL) -std=gnu17 -Wall -iquote include -DPORTABLE -DPLATFORM_SDL2 -D$(TILE_RENDERER) -D$(GAME_VERSION) $(shell pkg-config --cflags sdl2) -c $< -o $@
 endif
 
 $(C_BUILDDIR)/%.o: $(C_SUBDIR)/%.c
 ifeq ($(PORTABLE),1)
 	@mkdir -p $(dir $@)
-	$(CPP) $(CPPFLAGS) $< | $(PREPROC) -i -g $(ASSETS_DIR_NAME) $< charmap.txt | sed -E 's/,%progbits,[0-9]+ *@/ /g;s/@.*$$//' | gcc -m32 -g -fno-strict-aliasing -fwrapv -O$(O_LEVEL) -std=gnu17 -Wall $(shell pkg-config --cflags sdl2) -x c -c - -o $@
+	$(CPP) $(CPPFLAGS) $< | $(PREPROC) -i -g $(ASSETS_DIR_NAME) $< charmap.txt | sed -E 's/,%progbits,[0-9]+ *@/ /g;s/@.*$$//' | gcc $(CFLAGS64) -g -fno-strict-aliasing -fwrapv -O$(O_LEVEL) -std=gnu17 -Wall $(shell pkg-config --cflags sdl2) -x c -c - -o $@
 else ifneq ($(KEEP_TEMPS),1)
 	@echo "$(CC1) <flags> -o $@ $<"
 	@$(CPP) $(CPPFLAGS) $< | $(PREPROC) -i -g $(ASSETS_DIR_NAME) $< charmap.txt | $(CC1) $(CFLAGS) -o - - | cat - <(echo -e ".text\n\t.align\t2, 0") | $(AS) $(ASFLAGS) -o $@ -
@@ -721,10 +731,10 @@ $(ELF): $(LD_SCRIPT) $(OBJS) libagbsyscall
 endif
 
 ifeq ($(PORTABLE),1)
-PORTABLE_EXE := build/portable/pokeemerald-expansion
+PORTABLE_EXE := build/$(PORTABLE_DIR)/pokeemerald-expansion
 $(PORTABLE_EXE): tools generated $(OBJS)
 	@mkdir -p $(dir $@)
-	gcc -m32 -o $@ $(foreach obj,$(OBJS),$(obj)) $(shell pkg-config --libs sdl2) -lm
+	gcc $(CFLAGS64) -o $@ $(foreach obj,$(OBJS),$(obj)) $(shell pkg-config --libs sdl2) -lm
 portable: $(PORTABLE_EXE)
 .PHONY: portable
 endif

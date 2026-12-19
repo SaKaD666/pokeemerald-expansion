@@ -3,12 +3,12 @@
 	.global SPECIAL_\ptr
 	.set SPECIAL_\ptr, __special__
 	.if \requests_effects == 0
-		.4byte \ptr
+		ptrvalue \ptr
 	.else
 		.if PORTABLE
-		.4byte \ptr
+		ptrvalue \ptr
 		.else
-		.4byte \ptr + ROM_SIZE
+		ptrvalue \ptr + ROM_SIZE
 		.endif
 	.endif
 .endif
