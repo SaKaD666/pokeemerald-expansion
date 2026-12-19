@@ -95,7 +95,11 @@ PREFIX := arm-none-eabi-
 endif
 OBJCOPY := $(PREFIX)objcopy
 OBJDUMP := $(PREFIX)objdump
+ifeq ($(PORTABLE),1)
+AS := as
+else
 AS := $(PREFIX)as
+endif
 LD := $(PREFIX)ld
 
 EXE :=
@@ -158,7 +162,12 @@ TEST_BUILDDIR = $(OBJ_DIR)/$(TEST_SUBDIR)
 SHELL := bash -o pipefail
 
 # Set flags for tools
+ifeq ($(PORTABLE),1)
+ASFLAGS := --32 --defsym MODERN=1 --defsym PORTABLE=1 --defsym UBFIX=1 --defsym $(GAME_VERSION)=1
+GAS_I386_SED := sed -E -e 's/@.*$$//g' -e 's/(^|[[:space:]])\.align[[:space:]]+([0-9]+)[[:space:]]*,[[:space:]]*([^[:space:]@]+)/\1.p2align \2, \3/g' -e 's/(^|[[:space:]])\.align[[:space:]]+([0-9]+)/\1.p2align \2/g' -e 's/(^|[^[:alnum:]_.])\.word([^[:alnum:]_]|$$)/\1.long\2/g' -e 's/(^|[^[:alnum:]_.])\.hword([^[:alnum:]_]|$$)/\1.short\2/g' -e 's/(^|[^[:alnum:]_.])\.4byte([^[:alnum:]_]|$$)/\1.int\2/g' -e 's/(^|[^[:alnum:]_.])\.2byte([^[:alnum:]_]|$$)/\1.short\2/g' -e 's/,[[:space:]]*%progbits//g'
+else
 ASFLAGS := -mcpu=arm7tdmi -march=armv4t -meabi=5 --defsym MODERN=1 --defsym $(GAME_VERSION)=1
+endif
 
 INCLUDE_DIRS := include
 INCLUDE_CPP_ARGS := $(INCLUDE_DIRS:%=-iquote %)
@@ -250,6 +259,16 @@ portable-object:
 	@mkdir -p build/portable/$(dir $(SRC)) build/portable/assets
 	$(CPP) $(CPPFLAGS) $(SRC) | $(PREPROC) -i -g build/portable/assets $(SRC) charmap.txt | gcc -m32 -fno-strict-aliasing -fwrapv -O$(O_LEVEL) -std=gnu17 -Wall $(shell pkg-config --cflags sdl2) -x c -c - -o build/portable/$(SRC:.c=.o)
 
+portable-asm:
+	@if test -z "$(SRC)"; then echo "Usage: make PORTABLE=1 portable-asm SRC=data/foo.s"; exit 2; fi
+	@mkdir -p build/portable/$(dir $(SRC)) build/portable/assets build/portable/sound
+	@if echo "$(SRC)" | grep -q '^sound/'; then \
+		$(GAS_I386_SED) sound/MPlayDef.s > build/portable/sound/MPlayDef.s; \
+		$(GAS_I386_SED) $(SRC) | $(AS) $(ASFLAGS) -I build/portable/sound -I sound -o build/portable/$(SRC:.s=.o); \
+	else \
+		$(PREPROC) $(SRC) charmap.txt | $(CPP) $(CPPFLAGS) $(INCLUDE_SCANINC_ARGS) - | $(PREPROC) -ie $(SRC) charmap.txt | $(GAS_I386_SED) | $(AS) $(ASFLAGS) -o build/portable/$(SRC:.s=.o); \
+	fi
+
 .PHONY: portable-object
 
 # Tool executables
@@ -311,8 +330,8 @@ MAKEFLAGS += --no-print-directory
 # Delete files that weren't built properly
 .DELETE_ON_ERROR:
 
-RULES_NO_SCAN += libagbsyscall clean clean-assets tidy tidymodern tidycheck tidyrelease generated clean-generated clean-teachables clean-teachables_intermediates portable-object
-.PHONY: all rom agbcc modern compare check debug release
+RULES_NO_SCAN += libagbsyscall clean clean-assets tidy tidymodern tidycheck tidyrelease generated clean-generated clean-teachables clean-teachables_intermediates portable-object portable-asm
+.PHONY: all rom agbcc modern compare check debug release portable-object portable-asm
 .PHONY: $(RULES_NO_SCAN)
 
 infoshell = $(foreach line, $(shell $1 | sed "s/ /__SPACE__/g"), $(info $(subst __SPACE__, ,$(line))))
