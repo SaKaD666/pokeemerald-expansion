@@ -471,7 +471,11 @@ void SoundInit(struct SoundInfo *soundInfo)
     soundInfo->MidiKeyToCgbFreq = (MidiKeyToCgbFreqFunc)DummyFunc;
     soundInfo->ExtVolPit = (ExtVolPitFunc)DummyFunc;
 
+#ifdef PORTABLE
     MPlayJumpTableCopy((void **)gMPlayJumpTable);
+#else
+    MPlayJumpTableCopy(gMPlayJumpTable);
+#endif
 
     soundInfo->MPlayJumpTable = gMPlayJumpTable;
 
@@ -864,14 +868,14 @@ void FadeOutBody(struct MusicPlayerInfo *mplayInfo)
     }
 }
 
+#ifdef PORTABLE
 void TrkVolPitSet(void *mplayInfoPtr, void *trackPtr)
 {
-#ifdef PORTABLE
     struct MusicPlayerInfo *mplayInfo = (struct MusicPlayerInfo *)mplayInfoPtr;
     struct MusicPlayerTrack *track = (struct MusicPlayerTrack *)trackPtr;
 #else
-    struct MusicPlayerInfo *mplayInfo = mplayInfoPtr;
-    struct MusicPlayerTrack *track = trackPtr;
+void TrkVolPitSet(struct MusicPlayerInfo *mplayInfo, struct MusicPlayerTrack *track)
+{
 #endif
     if (track->flags & MPT_FLG_VOLSET)
     {
@@ -1112,7 +1116,7 @@ void CgbSound(void)
                     #ifdef PORTABLE
                         cgb_set_sweep(channels->sweep);
                     #endif
-                    // fallthrough
+                    __attribute__((fallthrough));
                 case 2:
                     *nrx1ptr = ((uintptr_t)channels->wavePointer << 6) + channels->length;
                     goto init_env_step_time_dir;
@@ -1472,12 +1476,13 @@ void m4aMPlayPanpotControl(struct MusicPlayerInfo *mplayInfo, u16 trackBits, s8 
     mplayInfo->ident = ID_NUMBER;
 }
 
+#ifdef PORTABLE
 void ClearModM(void *trackPtr)
 {
-#ifdef PORTABLE
     struct MusicPlayerTrack *track = (struct MusicPlayerTrack *)trackPtr;
 #else
-    struct MusicPlayerTrack *track = trackPtr;
+void ClearModM(struct MusicPlayerTrack *track)
+{
 #endif
     track->lfoSpeedC = 0;
     track->modM = 0;
