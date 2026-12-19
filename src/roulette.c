@@ -1056,8 +1056,13 @@ static void CB2_Roulette(void)
     RunTasks();
     AnimateSprites();
     BuildOamBuffer();
+#ifdef PORTABLE
+    if (sRoulette != NULL && sRoulette->flashUtil.enabled)
+        RouletteFlash_Run(&sRoulette->flashUtil);
+#else
     if (sRoulette->flashUtil.enabled)
         RouletteFlash_Run(&sRoulette->flashUtil);
+#endif
 }
 
 static void VBlankCB_Roulette(void)

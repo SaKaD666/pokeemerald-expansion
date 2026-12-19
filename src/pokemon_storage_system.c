@@ -5141,7 +5141,12 @@ static bool8 ResetReleaseMonSpritePtr(void)
 
 static void SetMovingMonPriority(u8 priority)
 {
+#ifdef PORTABLE
+    if (sStorage->movingMonSprite != NULL) // UB: Used before being created
+        sStorage->movingMonSprite->oam.priority = priority;
+#else
     sStorage->movingMonSprite->oam.priority = priority;
+#endif
 }
 
 static void SpriteCB_HeldMon(struct Sprite *sprite)
