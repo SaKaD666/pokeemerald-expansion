@@ -24,6 +24,15 @@ endif
 MAKER_CODE  := 01
 REVISION    := 0
 KEEP_TEMPS  ?= 0
+PORTABLE    ?= 0
+TARGET_OS   ?= LINUX
+
+ifeq ($(PORTABLE),1)
+MODERN := 1
+UBFIX := 1
+NONMATCHING := 1
+BUILD_DIR := build/portable
+endif
 
 # `File name`.gba
 FILE_NAME := poke$(BUILD_NAME)
@@ -79,7 +88,11 @@ ifneq (,$(TOOLCHAIN))
   endif
 endif
 
+ifeq ($(PORTABLE),1)
+PREFIX :=
+else
 PREFIX := arm-none-eabi-
+endif
 OBJCOPY := $(PREFIX)objcopy
 OBJDUMP := $(PREFIX)objdump
 AS := $(PREFIX)as
@@ -157,6 +170,9 @@ else
 O_LEVEL ?= 2
 endif
 CPPFLAGS := $(INCLUDE_CPP_ARGS) -Wno-trigraphs -DMODERN=1 -DTESTING=$(TEST) -D$(GAME_VERSION) -std=gnu17
+ifeq ($(PORTABLE),1)
+  CPPFLAGS += -DPORTABLE -DNONMATCHING -DUBFIX -DMODERN=1 -DPLATFORM_SDL2 -DTARGET_OS_LINUX $(shell pkg-config --cflags sdl2)
+endif
 ifeq ($(RELEASE),1)
 	override CPPFLAGS += -DRELEASE
 	ifeq ($(USE_LTO_ON_RELEASE),1)
@@ -165,9 +181,18 @@ ifeq ($(RELEASE),1)
 endif
 ARMCC := $(PREFIX)gcc
 PATH_ARMCC := PATH="$(PATH)" $(ARMCC)
-CC1 := $(shell $(PATH_ARMCC) --print-prog-name=cc1) -quiet
+ifeq ($(PORTABLE),1)
+  CPP := cpp -m32
+  CC1 := gcc -m32
+else
+  CC1 := $(shell $(PATH_ARMCC) --print-prog-name=cc1) -quiet
+endif
 
-override CFLAGS += -mthumb -mthumb-interwork -O$(O_LEVEL) -mabi=apcs-gnu -mtune=arm7tdmi -march=armv4t -Wimplicit-fallthrough -Wno-pointer-to-int-cast -std=gnu17 -Werror -Wall -Wno-strict-aliasing -Wno-attribute-alias -Woverride-init -Wnonnull -Wenum-conversion
+ifneq ($(PORTABLE),1)
+  override CFLAGS += -mthumb -mthumb-interwork -O$(O_LEVEL) -mabi=apcs-gnu -mtune=armv4t -march=armv4t -Wimplicit-fallthrough -Wno-pointer-to-int-cast -std=gnu17 -Werror -Wall -Wno-strict-aliasing -Wno-attribute-alias -Woverride-init -Wnonnull -Wenum-conversion
+else
+  override CFLAGS += -m32 -fno-strict-aliasing -fwrapv -O$(O_LEVEL) -std=gnu17 -Wall $(shell pkg-config --cflags sdl2)
+endif
 
 ifneq ($(LTO),0)
   ifneq ($(TEST),1)
@@ -191,8 +216,13 @@ ifeq ($(DEPRECATED_ERROR),0)
   endif
 endif
 
-LIBPATH := -L "$(dir $(shell $(PATH_ARMCC) -mthumb -print-file-name=libgcc.a))" -L "$(dir $(shell $(PATH_ARMCC) -mthumb -print-file-name=libnosys.a))" -L "$(dir $(shell $(PATH_ARMCC) -mthumb -print-file-name=libc.a))"
-LIB := $(LIBPATH) -lc -lnosys -lgcc -L../../libagbsyscall -lagbsyscall
+ifneq ($(PORTABLE),1)
+  LIBPATH := -L "$(dir $(shell $(PATH_ARMCC) -mthumb -print-file-name=libgcc.a))" -L "$(dir $(shell $(PATH_ARMCC) -mthumb -print-file-name=libnosys.a))" -L "$(dir $(shell $(PATH_ARMCC) -mthumb -print-file-name=libc.a))"
+  LIB := $(LIBPATH) -lc -lnosys -lgcc -L../../libagbsyscall -lagbsyscall
+else
+  LIBPATH :=
+  LIB := -lSDL2 -lm
+endif
 # Enable debug info if set
 ifeq ($(DINFO),1)
   override CFLAGS += -g
@@ -215,6 +245,13 @@ endif
 # Variable filled out in other make files
 AUTO_GEN_TARGETS :=
 include make_tools.mk
+portable-object:
+	@if test -z "$(SRC)"; then echo "Usage: make PORTABLE=1 portable-object SRC=src/foo.c"; exit 2; fi
+	@mkdir -p build/portable/$(dir $(SRC)) build/portable/assets
+	$(CPP) $(CPPFLAGS) $(SRC) | $(PREPROC) -i -g build/portable/assets $(SRC) charmap.txt | gcc -m32 -fno-strict-aliasing -fwrapv -O$(O_LEVEL) -std=gnu17 -Wall $(shell pkg-config --cflags sdl2) -x c -c - -o build/portable/$(SRC:.c=.o)
+
+.PHONY: portable-object
+
 # Tool executables
 SMOLTM       := $(TOOLS_DIR)/compresSmol/compresSmolTilemap$(EXE)
 SMOL         := $(TOOLS_DIR)/compresSmol/compresSmol$(EXE)
@@ -274,7 +311,7 @@ MAKEFLAGS += --no-print-directory
 # Delete files that weren't built properly
 .DELETE_ON_ERROR:
 
-RULES_NO_SCAN += libagbsyscall clean clean-assets tidy tidymodern tidycheck tidyrelease generated clean-generated clean-teachables clean-teachables_intermediates
+RULES_NO_SCAN += libagbsyscall clean clean-assets tidy tidymodern tidycheck tidyrelease generated clean-generated clean-teachables clean-teachables_intermediates portable-object
 .PHONY: all rom agbcc modern compare check debug release
 .PHONY: $(RULES_NO_SCAN)
 
