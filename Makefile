@@ -26,6 +26,7 @@ REVISION    := 0
 KEEP_TEMPS  ?= 0
 PORTABLE    ?= 0
 TARGET_OS   ?= LINUX
+TILE_RENDERER ?= RENDERER_EASY_DRAW
 
 ifeq ($(PORTABLE),1)
 MODERN := 1
@@ -184,7 +185,7 @@ O_LEVEL ?= 2
 endif
 CPPFLAGS := $(INCLUDE_CPP_ARGS) -Wno-trigraphs -DMODERN=1 -DTESTING=$(TEST) -D$(GAME_VERSION) -std=gnu17
 ifeq ($(PORTABLE),1)
-  CPPFLAGS += -DPORTABLE -DNONMATCHING -DUBFIX -DMODERN=1 -DPLATFORM_SDL2 -DRENDERER_EASY_DRAW -DTARGET_OS_LINUX -DNDEBUG $(shell pkg-config --cflags sdl2)
+  CPPFLAGS += -DPORTABLE -DNONMATCHING -DUBFIX -DMODERN=1 -DPLATFORM_SDL2 -D$(TILE_RENDERER) -DTARGET_OS_LINUX -DNDEBUG $(shell pkg-config --cflags sdl2)
 endif
 ifeq ($(RELEASE),1)
 	override CPPFLAGS += -DRELEASE
@@ -373,6 +374,11 @@ C_SRCS_IN := $(wildcard $(C_SUBDIR)/*.c $(C_SUBDIR)/*/*.c $(C_SUBDIR)/*/*/*.c)
 C_SRCS := $(foreach src,$(C_SRCS_IN),$(if $(findstring .inc.c,$(src)),,$(src)))
 ifeq ($(PORTABLE),1)
   C_SRCS := $(filter-out src/crt0.c src/decompress_asm.c src/libgcnmultiboot.c src/m4a_1.c src/rom_header.c src/rtc.c src/siirtc.c src/librfu_intr.c src/librfu_rfu.c src/librfu_stwi.c src/librfu_sio32id.c src/AgbRfu_LinkManager.c src/agb_flash.c src/agb_flash_1m.c src/agb_flash_mx.c src/agb_flash_le.c,$(C_SRCS))
+ifeq ($(TILE_RENDERER),RENDERER_EASY_DRAW)
+  C_SRCS := $(filter-out src/platform/gba_fast_draw.c,$(C_SRCS))
+else ifeq ($(TILE_RENDERER),RENDERER_FAST_DRAW)
+  C_SRCS := $(filter-out src/platform/gba_easy_draw.c,$(C_SRCS))
+endif
 endif
 C_OBJS := $(patsubst $(C_SUBDIR)/%.c,$(C_BUILDDIR)/%.o,$(C_SRCS))
 
@@ -544,7 +550,7 @@ $(C_BUILDDIR)/mining_minigame.d: $(C_SUBDIR)/mining_minigame.c $(DATA_SRC_SUBDIR
 $(C_BUILDDIR)/platform/%.o: $(C_SUBDIR)/platform/%.c
 ifeq ($(PORTABLE),1)
 	@mkdir -p $(dir $@)
-	gcc -m32 -g -fno-strict-aliasing -fwrapv -O$(O_LEVEL) -std=gnu17 -Wall -iquote include -DPORTABLE -DPLATFORM_SDL2 -DRENDERER_EASY_DRAW -D$(GAME_VERSION) $(shell pkg-config --cflags sdl2) -c $< -o $@
+	gcc -m32 -g -fno-strict-aliasing -fwrapv -O$(O_LEVEL) -std=gnu17 -Wall -iquote include -DPORTABLE -DPLATFORM_SDL2 -D$(TILE_RENDERER) -D$(GAME_VERSION) $(shell pkg-config --cflags sdl2) -c $< -o $@
 endif
 
 $(C_BUILDDIR)/%.o: $(C_SUBDIR)/%.c

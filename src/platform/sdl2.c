@@ -6,6 +6,7 @@
 #include "platform/dma.h"
 #include "platform/system.h"
 #include "main.h"
+#include "platform/framedraw.h"
 #include "cgb_audio.h"
 
 static SDL_Window *sdlWindow;
