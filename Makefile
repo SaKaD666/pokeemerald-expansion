@@ -189,7 +189,7 @@ else
 endif
 
 ifeq ($(PORTABLE),1)
-ASFLAGS := --$(BIT_WIDTH) --defsym MODERN=1 --defsym PORTABLE=1 --defsym UBFIX=1 --defsym VER_64BIT=$(IS64BIT) --defsym $(GAME_VERSION)=1
+ASFLAGS := --$(BIT_WIDTH) --divide --defsym MODERN=1 --defsym PORTABLE=1 --defsym UBFIX=1 --defsym VER_64BIT=$(IS64BIT) --defsym $(GAME_VERSION)=1
 GAS_I386_SED := sed -E -e 's/^@.*$$//g' -e 's/([^\\])@.*$$/\1/g' -e 's/(^|[[:space:]])\.align[[:space:]]+([0-9]+)[[:space:]]*,[[:space:]]*([^[:space:]@]+)/\1.p2align \2, \3/g' -e 's/(^|[[:space:]])\.align[[:space:]]+([0-9]+)/\1.p2align \2/g' -e 's/(^|[^[:alnum:]_.])\.word([^[:alnum:]_]|$$)/\1.long\2/g' -e 's/(^|[^[:alnum:]_.])\.hword([^[:alnum:]_]|$$)/\1.short\2/g' -e 's/(^|[^[:alnum:]_.])\.4byte([^[:alnum:]_]|$$)/\1.int\2/g' -e 's/(^|[^[:alnum:]_.])\.2byte([^[:alnum:]_]|$$)/\1.short\2/g' -e 's/,[[:space:]]*%progbits//g'
 else
 ASFLAGS := -mcpu=arm7tdmi -march=armv4t -meabi=5 --defsym MODERN=1 --defsym PORTABLE=0 --defsym VER_64BIT=0 --defsym $(GAME_VERSION)=1
@@ -207,6 +207,9 @@ endif
 CPPFLAGS := $(INCLUDE_CPP_ARGS) -Wno-trigraphs -DMODERN=1 -DTESTING=$(TEST) -D$(GAME_VERSION) -std=gnu17
 ifeq ($(PORTABLE),1)
   CPPFLAGS += -DPORTABLE -DNONMATCHING -DUBFIX -DMODERN=1 -DPLATFORM_SDL2 -D$(TILE_RENDERER) -DTARGET_OS_LINUX -DNDEBUG $(shell pkg-config --cflags sdl2)
+  ifeq ($(IS64BIT),1)
+    CPPFLAGS += -DVER_64BIT
+  endif
 endif
 ifeq ($(RELEASE),1)
 	override CPPFLAGS += -DRELEASE
@@ -734,7 +737,7 @@ ifeq ($(PORTABLE),1)
 PORTABLE_EXE := build/$(PORTABLE_DIR)/pokeemerald-expansion
 $(PORTABLE_EXE): tools generated $(OBJS)
 	@mkdir -p $(dir $@)
-	gcc $(CFLAGS64) -o $@ $(foreach obj,$(OBJS),$(obj)) $(shell pkg-config --libs sdl2) -lm
+	gcc $(CFLAGS64) $(if $(filter 1,$(IS64BIT)),-no-pie) -o $@ $(foreach obj,$(OBJS),$(obj)) $(shell pkg-config --libs sdl2) -lm
 portable: $(PORTABLE_EXE)
 .PHONY: portable
 endif

@@ -6,7 +6,11 @@
 #define TASK_NONE TAIL_SENTINEL
 
 #define NUM_TASKS 16
+#ifdef VER_64BIT
+#define NUM_TASK_DATA 32
+#else
 #define NUM_TASK_DATA 16
+#endif
 
 typedef void (*TaskFunc)(u8 taskId);
 

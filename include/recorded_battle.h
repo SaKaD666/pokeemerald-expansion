@@ -7,7 +7,11 @@
 
 #define BATTLER_RECORD_SIZE 388
 
+#ifdef VER_64BIT
+struct __attribute__((packed)) RecordedBattleSave
+#else
 struct RecordedBattleSave
+#endif
 {
     struct Pokemon parties[MAX_BATTLE_TRAINERS][PARTY_SIZE];
     u8 playersName[MAX_LINK_PLAYERS][PLAYER_NAME_LENGTH + 1];

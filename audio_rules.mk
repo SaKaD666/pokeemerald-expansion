@@ -14,18 +14,20 @@ SPECIAL_OUTDIRS += $(SOUND_BIN_DIR) $(SOUND_BIN_DIR)/direct_sound_samples/phonem
 $(shell mkdir -p $(SPECIAL_OUTDIRS) )
 
 # Assembly song compilation
-$(SONG_BUILDDIR)/%.o: $(SONG_SUBDIR)/%.s $(EXPANSION_BATTLE_CONFIG)
+build/$(PORTABLE_DIR)/sound/MPlayDef.s: sound/MPlayDef.s
+	@mkdir -p $(dir $@)
+	$(GAS_I386_SED) $< > $@
+
+$(SONG_BUILDDIR)/%.o: $(SONG_SUBDIR)/%.s $(EXPANSION_BATTLE_CONFIG) $(if $(filter 1,$(PORTABLE)),build/$(PORTABLE_DIR)/sound/MPlayDef.s)
 ifeq ($(PORTABLE),1)
 	@mkdir -p $(dir $@)
-	$(GAS_I386_SED) sound/MPlayDef.s > build/$(PORTABLE_DIR)/sound/MPlayDef.s
 	$(GAS_I386_SED) $< | $(AS) $(ASFLAGS) -I build/$(PORTABLE_DIR)/sound -I sound -o $@
 else
 	$(AS) $(ASFLAGS) -I sound -o $@ $<
 endif
-$(MID_BUILDDIR)/%.o: $(MID_ASM_DIR)/%.s
+$(MID_BUILDDIR)/%.o: $(MID_ASM_DIR)/%.s $(if $(filter 1,$(PORTABLE)),build/$(PORTABLE_DIR)/sound/MPlayDef.s)
 ifeq ($(PORTABLE),1)
 	@mkdir -p $(dir $@)
-	$(GAS_I386_SED) sound/MPlayDef.s > build/$(PORTABLE_DIR)/sound/MPlayDef.s
 	$(GAS_I386_SED) $< | $(AS) $(ASFLAGS) -I build/$(PORTABLE_DIR)/sound -I sound -o $@
 else
 	$(AS) $(ASFLAGS) -I sound -o $@ $<
