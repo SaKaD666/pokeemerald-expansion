@@ -15,9 +15,21 @@ $(shell mkdir -p $(SPECIAL_OUTDIRS) )
 
 # Assembly song compilation
 $(SONG_BUILDDIR)/%.o: $(SONG_SUBDIR)/%.s $(EXPANSION_BATTLE_CONFIG)
+ifeq ($(PORTABLE),1)
+	@mkdir -p $(dir $@)
+	$(GAS_I386_SED) sound/MPlayDef.s > build/portable/sound/MPlayDef.s
+	$(GAS_I386_SED) $< | $(AS) $(ASFLAGS) -I build/portable/sound -I sound -o $@
+else
 	$(AS) $(ASFLAGS) -I sound -o $@ $<
+endif
 $(MID_BUILDDIR)/%.o: $(MID_ASM_DIR)/%.s
+ifeq ($(PORTABLE),1)
+	@mkdir -p $(dir $@)
+	$(GAS_I386_SED) sound/MPlayDef.s > build/portable/sound/MPlayDef.s
+	$(GAS_I386_SED) $< | $(AS) $(ASFLAGS) -I build/portable/sound -I sound -o $@
+else
 	$(AS) $(ASFLAGS) -I sound -o $@ $<
+endif
 
 # Compressed cries
 $(CRY_BIN_DIR)/%.bin: $(CRY_SUBDIR)/%.wav

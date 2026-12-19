@@ -102,7 +102,7 @@ extern void DmaSet(int dmaNum, const void *src, void *dest, u32 control);
     dmaRegs[2];                                   \
 }
 
-#if MODERN
+#if MODERN && !defined(PORTABLE)
 // NOTE: Assumes 16-bit DMAs.
 #define DmaSet(dmaNum, src, dest, control) \
     do \
@@ -111,7 +111,7 @@ extern void DmaSet(int dmaNum, const void *src, void *dest, u32 control);
         _Static_assert(_Alignof(dest) >= __builtin_choose_expr(__builtin_constant_p(control), ((control) & (DMA_32BIT << 16)) ? 4 : 2, 2), "destination potentially unaligned"); \
         DmaSetUnchecked(dmaNum, src, dest, control); \
     } while (0)
-#else
+#elif !defined(PORTABLE)
 #define DmaSet(dmaNum, src, dest, control) \
     DmaSetUnchecked(dmaNum, src, dest, control)
 #endif
@@ -138,8 +138,13 @@ extern void DmaSet(int dmaNum, const void *src, void *dest, u32 control);
 #define DMA_FILL(dmaNum, value, dest, size, bit) DMA_FILL_UNCHECKED(dmaNum, value, dest, size, bit)
 #endif
 
+#ifdef PORTABLE
+#define DmaFill16(dmaNum, value, dest, size) CpuFill16(value, dest, size)
+#define DmaFill32(dmaNum, value, dest, size) CpuFill32(value, dest, size)
+#else
 #define DmaFill16(dmaNum, value, dest, size) DMA_FILL(dmaNum, value, dest, size, 16)
 #define DmaFill32(dmaNum, value, dest, size) DMA_FILL(dmaNum, value, dest, size, 32)
+#endif
 
 // Note that the DMA clear macros cause the DMA control value to be calculated
 // at runtime rather than compile time. The size is divided by the DMA transfer

@@ -5,10 +5,19 @@
 #define DBGPRINTF(...) fprintf(stderr, __VA_ARGS__)
 #endif
 
-void FastLZ77UnCompWram(const u32 *src, void *dst)
+void FastUnsafeCopy32(void *dst, const void *src, u32 size)
 {
-    LZ77UnCompWram(src, dst);
+    memcpy(dst, src, size);
 }
+
+void RlFastUncompUnsafe(const u8 *src, u32 frame, u8 *dst)
+{
+    // STUB: décompression RL rapide ARM remplacée à l'Étape 4B
+}
+
+const u32 LZ77UnCompWRAMOptimized[1];
+const u32 LZ77UnCompWRAMOptimized_end[1];
+
 
 s32 Div(s32 num, s32 denom)
 {
