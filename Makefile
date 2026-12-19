@@ -167,11 +167,22 @@ TEST_BUILDDIR = $(OBJ_DIR)/$(TEST_SUBDIR)
 SHELL := bash -o pipefail
 
 # Set flags for tools
+IS64BIT ?= 0
+ifeq ($(IS64BIT),1)
+  BIT_WIDTH := 64
+  PORTABLE_DIR := portable64
+  CFLAGS64 := -m64 -DVER_64BIT
+else
+  BIT_WIDTH := 32
+  PORTABLE_DIR := portable
+  CFLAGS64 := -m32
+endif
+
 ifeq ($(PORTABLE),1)
-ASFLAGS := --32 --defsym MODERN=1 --defsym PORTABLE=1 --defsym UBFIX=1 --defsym $(GAME_VERSION)=1
+ASFLAGS := --$(BIT_WIDTH) --defsym MODERN=1 --defsym PORTABLE=1 --defsym UBFIX=1 --defsym VER_64BIT=$(IS64BIT) --defsym $(GAME_VERSION)=1
 GAS_I386_SED := sed -E -e 's/^@.*$$//g' -e 's/([^\\])@.*$$/\1/g' -e 's/(^|[[:space:]])\.align[[:space:]]+([0-9]+)[[:space:]]*,[[:space:]]*([^[:space:]@]+)/\1.p2align \2, \3/g' -e 's/(^|[[:space:]])\.align[[:space:]]+([0-9]+)/\1.p2align \2/g' -e 's/(^|[^[:alnum:]_.])\.word([^[:alnum:]_]|$$)/\1.long\2/g' -e 's/(^|[^[:alnum:]_.])\.hword([^[:alnum:]_]|$$)/\1.short\2/g' -e 's/(^|[^[:alnum:]_.])\.4byte([^[:alnum:]_]|$$)/\1.int\2/g' -e 's/(^|[^[:alnum:]_.])\.2byte([^[:alnum:]_]|$$)/\1.short\2/g' -e 's/,[[:space:]]*%progbits//g'
 else
-ASFLAGS := -mcpu=arm7tdmi -march=armv4t -meabi=5 --defsym MODERN=1 --defsym PORTABLE=0 --defsym $(GAME_VERSION)=1
+ASFLAGS := -mcpu=arm7tdmi -march=armv4t -meabi=5 --defsym MODERN=1 --defsym PORTABLE=0 --defsym VER_64BIT=0 --defsym $(GAME_VERSION)=1
 endif
 
 INCLUDE_DIRS := include
@@ -196,8 +207,8 @@ endif
 ARMCC := $(PREFIX)gcc
 PATH_ARMCC := PATH="$(PATH)" $(ARMCC)
 ifeq ($(PORTABLE),1)
-  CPP := cpp -m32
-  CC1 := gcc -m32
+  CPP := cpp -m$(BIT_WIDTH)
+  CC1 := gcc -m$(BIT_WIDTH)
 else
   CC1 := $(shell $(PATH_ARMCC) --print-prog-name=cc1) -quiet
 endif
@@ -205,7 +216,7 @@ endif
 ifneq ($(PORTABLE),1)
   override CFLAGS += -mthumb -mthumb-interwork -O$(O_LEVEL) -mabi=apcs-gnu -mtune=arm7tdmi -march=armv4t -Wimplicit-fallthrough -Wno-pointer-to-int-cast -std=gnu17 -Werror -Wall -Wno-strict-aliasing -Wno-attribute-alias -Woverride-init -Wnonnull -Wenum-conversion
 else
-  override CFLAGS += -m32 -fno-strict-aliasing -fwrapv -O$(O_LEVEL) -std=gnu17 -Wall $(shell pkg-config --cflags sdl2)
+  override CFLAGS += $(CFLAGS64) -fno-strict-aliasing -fwrapv -O$(O_LEVEL) -std=gnu17 -Wall $(shell pkg-config --cflags sdl2)
 endif
 
 ifneq ($(LTO),0)
