@@ -12,6 +12,7 @@ static SDL_Renderer *sdlRenderer;
 static SDL_Texture *sdlTexture;
 static u16 sKeys;
 static bool isRunning = true;
+static Uint32 sLastVBlankTicks;
 
 extern void AgbMain(void);
 extern void MainLoop(void);
@@ -28,6 +29,7 @@ void VDraw(SDL_Texture *texture)
 
 u16 Platform_GetKeyInput(void)
 {
+    REG_KEYINPUT = KEYS_MASK & (u16)~sKeys;
     return sKeys;
 }
 
@@ -41,19 +43,36 @@ static void ProcessEvents(void)
         else if (event.type == SDL_KEYDOWN || event.type == SDL_KEYUP)
         {
             u16 mask = 0;
-            switch (event.key.keysym.sym)
+            switch (event.key.keysym.scancode)
             {
-                case SDLK_z: mask = A_BUTTON; break;
-                case SDLK_x: mask = B_BUTTON; break;
-                case SDLK_RETURN: mask = START_BUTTON; break;
-                case SDLK_RSHIFT: mask = SELECT_BUTTON; break;
-                case SDLK_a: mask = L_BUTTON; break;
-                case SDLK_s: mask = R_BUTTON; break;
-                case SDLK_UP: mask = DPAD_UP; break;
-                case SDLK_DOWN: mask = DPAD_DOWN; break;
-                case SDLK_LEFT: mask = DPAD_LEFT; break;
-                case SDLK_RIGHT: mask = DPAD_RIGHT; break;
-                default: break;
+                case SDL_SCANCODE_Z: mask = A_BUTTON; break;
+                case SDL_SCANCODE_X: mask = B_BUTTON; break;
+                case SDL_SCANCODE_RETURN: mask = START_BUTTON; break;
+                case SDL_SCANCODE_BACKSLASH: mask = SELECT_BUTTON; break;
+                case SDL_SCANCODE_BACKSPACE: mask = SELECT_BUTTON; break;
+                case SDL_SCANCODE_RSHIFT: mask = SELECT_BUTTON; break;
+                case SDL_SCANCODE_A: mask = L_BUTTON; break;
+                case SDL_SCANCODE_S: mask = R_BUTTON; break;
+                case SDL_SCANCODE_UP: mask = DPAD_UP; break;
+                case SDL_SCANCODE_DOWN: mask = DPAD_DOWN; break;
+                case SDL_SCANCODE_LEFT: mask = DPAD_LEFT; break;
+                case SDL_SCANCODE_RIGHT: mask = DPAD_RIGHT; break;
+                default:
+                    switch (event.key.keysym.sym)
+                    {
+                        case SDLK_z: mask = A_BUTTON; break;
+                        case SDLK_x: mask = B_BUTTON; break;
+                        case SDLK_RETURN: mask = START_BUTTON; break;
+                        case SDLK_BACKSLASH: case SDLK_BACKSPACE: case SDLK_RSHIFT: mask = SELECT_BUTTON; break;
+                        case SDLK_a: mask = L_BUTTON; break;
+                        case SDLK_s: mask = R_BUTTON; break;
+                        case SDLK_UP: mask = DPAD_UP; break;
+                        case SDLK_DOWN: mask = DPAD_DOWN; break;
+                        case SDLK_LEFT: mask = DPAD_LEFT; break;
+                        case SDLK_RIGHT: mask = DPAD_RIGHT; break;
+                        default: break;
+                    }
+                    break;
             }
             if (event.type == SDL_KEYDOWN)
                 sKeys |= mask;
@@ -81,7 +100,12 @@ void VBlankIntrWait(void)
 
     SDL_RenderCopy(sdlRenderer, sdlTexture, NULL, NULL);
     SDL_RenderPresent(sdlRenderer);
-    SDL_Delay(16);
+
+    Uint32 now = SDL_GetTicks();
+    Uint32 elapsed = sLastVBlankTicks == 0 ? 17 : now - sLastVBlankTicks;
+    if (elapsed < 16)
+        SDL_Delay(16 - elapsed);
+    sLastVBlankTicks = SDL_GetTicks();
 }
 
 void IntrMain(void)

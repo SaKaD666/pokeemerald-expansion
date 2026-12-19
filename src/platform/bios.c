@@ -77,7 +77,7 @@ void RlFastUncompUnsafe(const u8 *src, u32 frame, u8 *dst)
         }
         else
         {
-            u32 copyHalfwords = (block >> 8) + 1;
+            u32 copyHalfwords = (block >> 9) + 1;
             u32 count = copyHalfwords * 2;
             if (dst + count > dstEnd)
                 count = dstEnd - dst;

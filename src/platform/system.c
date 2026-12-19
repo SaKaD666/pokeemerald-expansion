@@ -21,7 +21,7 @@ void RunDMAsAndVBlank(void)
 
 	RunDMAs(DMA_HBLANK);
 
-	if (REG_IME && (REG_IE & INTR_FLAG_VBLANK))
+	if (REG_IME && (REG_IE & INTR_FLAG_VBLANK) && (REG_DISPSTAT & DISPSTAT_VBLANK_INTR))
 		gIntrTable[4]();
 	REG_DISPSTAT &= ~INTR_FLAG_VBLANK;
 }

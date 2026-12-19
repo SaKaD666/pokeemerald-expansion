@@ -8,6 +8,7 @@
 #include "agb_flash.h"
 #include "gba/flash_internal.h"
 #include "librfu.h"
+#include "libgcnmultiboot.h"
 #include "AgbRfu_LinkManager.h"
 
 
@@ -70,7 +71,7 @@ const u8 RomHeaderGameCode[4] = {0};
 const u8 RomHeaderSoftwareVersion = 0;
 
 // STUB: M4A/audio
-struct MusicPlayerInfo gMPlayInfo_BGM;
+struct MusicPlayerInfo gMPlayInfo_BGM = {.status = 0xFFFF};
 struct MusicPlayerInfo gMPlayInfo_SE1;
 struct MusicPlayerInfo gMPlayInfo_SE2;
 struct MusicPlayerInfo gMPlayInfo_SE3;
@@ -162,10 +163,10 @@ u32 rfu_LMAN_REQBN_softReset_and_checkID(void) { return 0; }
 u8 rfu_LMAN_CHILD_connectParent(u16 id, u16 period) { return 0; }
 
 // STUB: GameCube/Multiboot hôte
-void GameCubeMultiBoot_ExecuteProgram(void) {}
-void GameCubeMultiBoot_HandleSerialInterrupt(void) {}
-void GameCubeMultiBoot_Init(void) {}
-void GameCubeMultiBoot_Main(void) {}
+void GameCubeMultiBoot_ExecuteProgram(struct GcmbStruct *p) {}
+void GameCubeMultiBoot_HandleSerialInterrupt(struct GcmbStruct *p) {}
+void GameCubeMultiBoot_Init(struct GcmbStruct *p) { if (p) p->gcmb_field_2 = 0; }
+void GameCubeMultiBoot_Main(struct GcmbStruct *p) {}
 void GameCubeMultiBoot_Quit(void) {}
 void MultiBootCheckComplete(void) {}
 void MultiBootInit(void) {}

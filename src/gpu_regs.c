@@ -37,8 +37,13 @@ static void CopyBufferedValueToGpuReg(u8 regOffset)
 {
     if (regOffset == REG_OFFSET_DISPSTAT)
     {
+#ifdef PORTABLE
+        u16 status = REG_DISPSTAT & (INTR_FLAG_VBLANK | INTR_FLAG_HBLANK | INTR_FLAG_VCOUNT);
+        REG_DISPSTAT = status | (GPU_REG_BUF(REG_OFFSET_DISPSTAT) & 0xFFF8);
+#else
         REG_DISPSTAT &= ~(DISPSTAT_HBLANK_INTR | DISPSTAT_VBLANK_INTR);
         REG_DISPSTAT |= GPU_REG_BUF(REG_OFFSET_DISPSTAT);
+#endif
     }
     else
     {
@@ -191,5 +196,12 @@ static void UpdateRegDispstatIntrBits(u16 regIE)
         newValue |= DISPSTAT_HBLANK_INTR;
 
     if (oldValue != newValue)
+    {
+#ifdef PORTABLE
+        u16 status = REG_DISPSTAT & 0x0007;
+        REG_DISPSTAT = status | newValue;
+#else
         SetGpuReg(REG_OFFSET_DISPSTAT, newValue);
+#endif
+    }
 }

@@ -903,7 +903,7 @@ void DrawFrame(uint16_t *pixels)
         if(((REG_DISPSTAT >> 8) & 0xFF) == REG_VCOUNT)
         {
             REG_DISPSTAT |= INTR_FLAG_VCOUNT;
-            if(REG_DISPSTAT & DISPSTAT_VCOUNT_INTR)
+            if(REG_IME && (REG_IE & INTR_FLAG_VCOUNT) && (REG_DISPSTAT & DISPSTAT_VCOUNT_INTR))
                     gIntrTable[0]();
         }
 
@@ -931,7 +931,7 @@ void DrawFrame(uint16_t *pixels)
 
         RunDMAs(DMA_HBLANK);
         
-        if (REG_DISPSTAT & DISPSTAT_HBLANK_INTR)
+        if(REG_IME && (REG_IE & INTR_FLAG_HBLANK) && (REG_DISPSTAT & DISPSTAT_HBLANK_INTR))
             gIntrTable[3]();
 
         REG_DISPSTAT &= ~INTR_FLAG_HBLANK;
