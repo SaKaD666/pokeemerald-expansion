@@ -468,7 +468,11 @@ bool8 ScrCmd_copyvar(struct ScriptContext *ctx)
     Script_RequestEffects(SCREFF_V1);
     Script_RequestWriteVar(varId);
 
+#ifndef PORTABLE
     *ptr = *GetVarPointer(ScriptReadHalfword(ctx));
+#else
+    *ptr = VarGet(ScriptReadHalfword(ctx));
+#endif
     return FALSE;
 }
 

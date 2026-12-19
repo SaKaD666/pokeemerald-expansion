@@ -93,7 +93,11 @@ void CopyTrainerId(u8 *dst, u8 *src)
 
 static void InitPlayerTrainerId(void)
 {
+#ifndef PORTABLE
     u32 trainerId = (Random() << 16) | GetGeneratedTrainerIdLower();
+#else
+    u32 trainerId = (Random() << 16) | Random();
+#endif
     SetTrainerId(trainerId, gSaveBlock2Ptr->playerTrainerId);
 }
 

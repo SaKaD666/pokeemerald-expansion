@@ -547,7 +547,12 @@ $(C_BUILDDIR)/mining_minigame.d: $(C_SUBDIR)/mining_minigame.c $(DATA_SRC_SUBDIR
 # As a side effect, they're evaluated immediately instead of when the rule is invoked.
 # It doesn't look like $(shell) can be deferred so there might not be a better way (Icedude_907: there is soon).
 
-$(C_BUILDDIR)/platform/%.o: $(C_SUBDIR)/platform/%.c
+RENDERER_STAMP := build/portable/.tile_renderer.stamp
+$(RENDERER_STAMP): FORCE
+	@mkdir -p $(dir $@)
+	@echo "$(TILE_RENDERER)" | cmp -s - $@ || echo "$(TILE_RENDERER)" > $@
+
+$(C_BUILDDIR)/platform/%.o: $(C_SUBDIR)/platform/%.c $(RENDERER_STAMP)
 ifeq ($(PORTABLE),1)
 	@mkdir -p $(dir $@)
 	gcc -m32 -g -fno-strict-aliasing -fwrapv -O$(O_LEVEL) -std=gnu17 -Wall -iquote include -DPORTABLE -DPLATFORM_SDL2 -D$(TILE_RENDERER) -D$(GAME_VERSION) $(shell pkg-config --cflags sdl2) -c $< -o $@

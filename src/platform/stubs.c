@@ -12,6 +12,9 @@
 #include "AgbRfu_LinkManager.h"
 
 
+#include <stdio.h>
+#include <stdlib.h>
+
 // STUB: Link/RFU non branchée à l'Étape 4A
 u16 rfu_initializeAPI(u32 *APIBuffer, u16 size, IntrFunc *table, bool8 copy) { return 0; }
 
@@ -21,7 +24,11 @@ void MgbaClose(void) {}
 void MgbaPrintf(s32 level, const char *pBuf, ...) {}
 void MgbaAssert(const char *pFile, s32 nLine, const char *pExpression, bool32 nStopProgram) {}
 void SiiRtcProtect(void) {}
-void SoftReset(u32 resetFlags) {}
+void SoftReset(u32 resetFlags)
+{
+    puts("Soft Reset called. Exiting.");
+    exit(0);
+}
 void ReInitializeEWRAM(void) {}
 char __iwram_end[1];
 char __rom_end[1];
