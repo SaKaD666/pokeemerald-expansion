@@ -40,6 +40,8 @@
 #define NONNULL __attribute__((__nonnull__))
 
 #ifdef PORTABLE
+#define DMA_DEST_MASK 0x0060
+#define DMA_SRC_MASK  0x0180
 extern struct SoundInfo *SOUND_INFO_PTR;
 extern unsigned short INTR_CHECK;
 extern void *INTR_VECTOR;
