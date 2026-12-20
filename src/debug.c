@@ -871,8 +871,13 @@ void Debug_ShowMainMenu(void)
 #define tStepsDataIndex      data[9]
 #define tSubstep             data[10]
 #define tStep                data[11]
+#ifdef VER_64BIT
+#define STEPS_DATA_PTR_ARG        16
+#define DEBUG_SELECTION_PTR_ARG   20
+#else
 #define STEPS_DATA_PTR_ARG        12
 #define DEBUG_SELECTION_PTR_ARG   14
+#endif
 
 static bool32 Debug_SaveCallbackMenu(struct DebugMenuOption *callbackItems)
 {
@@ -1182,13 +1187,13 @@ static void DebugNativeStep_CloseDebugWindow(u8 taskId)
 
 static void DebugSelection_SetData(u8 taskId, u32 index, u16 value)
 {
-    u16 *stepsData = (u16 *)GetWordTaskArg(taskId, STEPS_DATA_PTR_ARG);
+    u16 *stepsData = (u16 *)GetPtrTaskArg(taskId, STEPS_DATA_PTR_ARG);
     stepsData[index] = value;
 }
 
 static u16 DebugSelection_GetData(u8 taskId, u32 index)
 {
-    u16 *stepsData = (u16 *)GetWordTaskArg(taskId, STEPS_DATA_PTR_ARG);
+    u16 *stepsData = (u16 *)GetPtrTaskArg(taskId, STEPS_DATA_PTR_ARG);
     return stepsData[index];
 }
 
@@ -1217,7 +1222,7 @@ static void DebugAction_Selection_PrepareStep(u8 taskId, const struct DebugSelec
 
 static void DebugAction_Selection_Cancel(u8 taskId)
 {
-    struct DebugSelection *selection = (struct DebugSelection *)GetWordTaskArg(taskId, DEBUG_SELECTION_PTR_ARG);
+    struct DebugSelection *selection = (struct DebugSelection *)GetPtrTaskArg(taskId, DEBUG_SELECTION_PTR_ARG);
     if (gTasks[taskId].tStep == 0)
     {
         selection->onCancel(taskId);
@@ -1230,7 +1235,7 @@ static void DebugAction_Selection_Cancel(u8 taskId)
 
 static void DebugAction_Selection_StepUpdate(u8 taskId)
 {
-    SelectionStep selectionStep = ((struct DebugSelection *)GetWordTaskArg(taskId, DEBUG_SELECTION_PTR_ARG))->steps[gTasks[taskId].tStep];
+    SelectionStep selectionStep = ((struct DebugSelection *)GetPtrTaskArg(taskId, DEBUG_SELECTION_PTR_ARG))->steps[gTasks[taskId].tStep];
     if (JOY_NEW(A_BUTTON))
     {
         selectionStep->stepConfirm(taskId);
@@ -1276,13 +1281,13 @@ static void DebugAction_Selection_StepUpdate(u8 taskId)
 
 static void DebugAction_Selection_NextStep(u8 taskId)
 {
-    struct DebugSelection *selection = (struct DebugSelection *)GetWordTaskArg(taskId, DEBUG_SELECTION_PTR_ARG);
+    struct DebugSelection *selection = (struct DebugSelection *)GetPtrTaskArg(taskId, DEBUG_SELECTION_PTR_ARG);
     gTasks[taskId].tStep++;
     if (gTasks[taskId].tStep == selection->maxSteps)
     {
         if (selection->onComplete(taskId))
         {
-            Free((void *)GetWordTaskArg(taskId, STEPS_DATA_PTR_ARG));
+            Free(GetPtrTaskArg(taskId, STEPS_DATA_PTR_ARG));
             return;
         }
     }
@@ -1300,14 +1305,14 @@ static void Debug_Selection_StepsDataInit(u8 taskId, const struct DebugSelection
             dataSize += 1;
     }
     u16 *stepsData = AllocZeroed(dataSize * sizeof(u16));
-    SetWordTaskArg(taskId, STEPS_DATA_PTR_ARG, (u32) stepsData);
+    SetPtrTaskArg(taskId, STEPS_DATA_PTR_ARG, stepsData);
 }
 
 static void DebugAction_Selection_Init(u8 taskId, const void *params)
 {
     const struct DebugSelection *selection = (const struct DebugSelection *)params;
     gTasks[taskId].tStep = -1;
-    SetWordTaskArg(taskId, DEBUG_SELECTION_PTR_ARG, (u32) selection);
+    SetPtrTaskArg(taskId, DEBUG_SELECTION_PTR_ARG, selection);
     Debug_Selection_StepsDataInit(taskId, selection);
     selection->onInit(taskId);
     gTasks[taskId].func = DebugAction_Selection_NextStep;
@@ -3451,7 +3456,7 @@ static const struct DebugSelectionStep sTeraTypeSelectionStep = {
 
 static bool32 DebugSelection_GiveComplexPokemon_OnComplete(u8 taskId)
 {
-    u16 *monData = (u16 *)GetWordTaskArg(taskId, STEPS_DATA_PTR_ARG);
+    u16 *monData = (u16 *)GetPtrTaskArg(taskId, STEPS_DATA_PTR_ARG);
     struct Pokemon mon;
     enum Species species = monData[0];
     u8 level = monData[1];
@@ -4748,7 +4753,7 @@ static void DebugNativeStep_InitAfterPartyMenu(u8 taskId)
 
 static void DebugNativeStep_DelayedSelection(u8 taskId)
 {
-    DebugAction_Selection_Init(taskId, (void *)GetWordTaskArg(taskId, 14));
+    DebugAction_Selection_Init(taskId, GetPtrTaskArg(taskId, DEBUG_SELECTION_PTR_ARG));
 }
 
 static void DebugSelectionStep_UpdateFriendship(u8 taskId, u8 digits, u32 min, u32 max)
@@ -4796,7 +4801,7 @@ void DebugNative_Party_SetFriendship(void)
     if (gSpecialVar_0x8004 < PARTY_SIZE)
     {
         u32 taskId = CreateTask(DebugNativeStep_DelayedSelection, 1);
-        SetWordTaskArg(taskId, DEBUG_SELECTION_PTR_ARG, (u32) &sFriendshipSelection);
+        SetPtrTaskArg(taskId, DEBUG_SELECTION_PTR_ARG, &sFriendshipSelection);
     }
 }
 
@@ -4870,7 +4875,7 @@ void DebugNative_Party_SetPokerus(void)
     if (gSpecialVar_0x8004 < PARTY_SIZE)
     {
         u32 taskId = CreateTask(DebugNativeStep_DelayedSelection, 1);
-        SetWordTaskArg(taskId, DEBUG_SELECTION_PTR_ARG, (u32) &sPokerusSelection);
+        SetPtrTaskArg(taskId, DEBUG_SELECTION_PTR_ARG, &sPokerusSelection);
     }
 }
 
