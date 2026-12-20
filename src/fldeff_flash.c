@@ -94,8 +94,12 @@ static void FieldCallback_Flash(void)
 {
     u8 taskId = CreateFieldMoveTask();
     gFieldEffectArguments[0] = GetCursorSelectionMonId();
+#ifdef VER_64BIT
+    SetPtrTaskArg(taskId, 16, FldEff_UseFlash);
+#else
     gTasks[taskId].data[8] = (uintptr_t)FldEff_UseFlash >> 16;
     gTasks[taskId].data[9] = (uintptr_t)FldEff_UseFlash;
+#endif
 }
 
 static void FldEff_UseFlash(void)
