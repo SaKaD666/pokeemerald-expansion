@@ -1125,17 +1125,27 @@ static void SlotMachine_VBlankCB(void)
 
 static void PlaySlotMachine_Internal(u8 machineId, MainCallback exitCallback)
 {
-    struct Task *task = &gTasks[CreateTask(SlotMachineDummyTask, 0xFF)];
+    u8 taskId = CreateTask(SlotMachineDummyTask, 0xFF);
+    struct Task *task = &gTasks[taskId];
     task->tMachineId = machineId;
+#ifdef VER_64BIT
+    SetPtrTaskArg(taskId, 16, exitCallback);
+#else
     StoreWordInTwoHalfwords((u16*) &task->tExitCallback, (intptr_t)exitCallback);
+#endif
 }
 
 // Extracts and assigns machineId and exit callback from task.
 static void SlotMachine_InitFromTask(void)
 {
-    struct Task *task = &gTasks[FindTaskIdByFunc(SlotMachineDummyTask)];
+    u8 taskId = FindTaskIdByFunc(SlotMachineDummyTask);
+    struct Task *task = &gTasks[taskId];
     sSlotMachine->machineId = task->tMachineId;
+#ifdef VER_64BIT
+    sSlotMachine->prevMainCb = GetPtrTaskArg(taskId, 16);
+#else
     LoadWordFromTwoHalfwords((u16 *)&task->tExitCallback, (u32 *)&sSlotMachine->prevMainCb);
+#endif
 }
 
 static void SlotMachineDummyTask(u8 taskId)

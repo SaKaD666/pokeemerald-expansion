@@ -586,7 +586,11 @@ static u32 CreateBerrySprite(const struct SpriteTemplate *sprTemplate, u32 berry
     dynamicGfx->images[0].relativeFrames = FALSE;
 
     spriteId = CreateSprite(&newSprTemplate, x, y, 0);
+#ifdef VER_64BIT
+    memcpy(&gSprites[spriteId].data[BERRY_ICON_GFX_PTR_DATA_ID], &dynamicGfx, sizeof(void *));
+#else
     StoreWordInTwoHalfwords((u16 *) &gSprites[spriteId].data[BERRY_ICON_GFX_PTR_DATA_ID], (u32) dynamicGfx);
+#endif
     return spriteId;
 }
 
@@ -612,10 +616,16 @@ void DestroyBerryIconSprite(u32 spriteId, u32 berryId, bool32 freePal)
 
 void DestroyBerryIconSpritePtr(struct Sprite *sprite, u32 berryId, bool32 freePal)
 {
+#ifdef VER_64BIT
+    void *gfxBuffer;
+    memcpy(&gfxBuffer, &sprite->data[BERRY_ICON_GFX_PTR_DATA_ID], sizeof(void *));
+    Free(gfxBuffer);
+#else
     u32 gfxBuffer;
 
     LoadWordFromTwoHalfwords((u16 *) &sprite->data[BERRY_ICON_GFX_PTR_DATA_ID], &gfxBuffer);
     Free((void *)gfxBuffer);
+#endif
     DestroySprite(sprite);
     if (freePal)
         FreeBerryIconSpritePalette(berryId);
