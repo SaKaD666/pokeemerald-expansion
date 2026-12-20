@@ -206,6 +206,12 @@ const struct PokenavCallbacks PokenavMenuCallbacks[15] =
 EWRAM_DATA u8 gNextLoopedTaskId = 0;
 EWRAM_DATA struct PokenavResources *gPokenavResources = NULL;
 
+#ifdef VER_64BIT
+#define POKENAV_TASK_PTR_SLOT 16
+#else
+#define POKENAV_TASK_PTR_SLOT 1
+#endif
+
 // code
 u32 CreateLoopedTask(LoopedTask loopedTask, u32 priority)
 {
@@ -216,7 +222,7 @@ u32 CreateLoopedTask(LoopedTask loopedTask, u32 priority)
     else
         taskId = CreateTask(Task_RunLoopedTask_LinkMode, priority);
 
-    SetPtrTaskArg(taskId, 1, loopedTask);
+    SetPtrTaskArg(taskId, POKENAV_TASK_PTR_SLOT, loopedTask);
 
     gTasks[taskId].data[3] = gNextLoopedTaskId;
     return LOOPED_TASK_ID(taskId, gNextLoopedTaskId++);
@@ -242,7 +248,7 @@ bool32 FuncIsActiveLoopedTask(LoopedTask func)
     {
         if (gTasks[i].isActive
             && (gTasks[i].func == Task_RunLoopedTask || gTasks[i].func == Task_RunLoopedTask_LinkMode)
-            && (LoopedTask)GetPtrTaskArg(i, 1) == func)
+            && (LoopedTask)GetPtrTaskArg(i, POKENAV_TASK_PTR_SLOT) == func)
             return TRUE;
     }
     return FALSE;
@@ -250,7 +256,7 @@ bool32 FuncIsActiveLoopedTask(LoopedTask func)
 
 static void Task_RunLoopedTask(u8 taskId)
 {
-    LoopedTask loopedTask = (LoopedTask)GetPtrTaskArg(taskId, 1);
+    LoopedTask loopedTask = (LoopedTask)GetPtrTaskArg(taskId, POKENAV_TASK_PTR_SLOT);
     s16 *state = &gTasks[taskId].data[0];
     bool32 exitLoop = FALSE;
 
@@ -290,7 +296,7 @@ static void Task_RunLoopedTask_LinkMode(u8 taskId)
     if (Overworld_IsRecvQueueAtMax())
         return;
 
-    task = (LoopedTask)GetPtrTaskArg(taskId, 1);
+    task = (LoopedTask)GetPtrTaskArg(taskId, POKENAV_TASK_PTR_SLOT);
     state = &gTasks[taskId].data[0];
     action = task(*state);
     switch (action)
