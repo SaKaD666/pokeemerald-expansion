@@ -624,7 +624,11 @@ u32 GetWindowAttribute(u32 windowId, u32 attributeId)
     case WINDOW_BASE_BLOCK:
         return gWindows[windowId].window.baseBlock;
     case WINDOW_TILE_DATA:
+#ifdef VER_64BIT
+        return (uintptr_t)(gWindows[windowId].tileData);
+#else
         return (u32)(gWindows[windowId].tileData);
+#endif
     default:
         return 0;
     }

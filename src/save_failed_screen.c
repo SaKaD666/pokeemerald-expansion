@@ -216,9 +216,15 @@ static void CB2_SaveFailedScreen(void)
         LoadBgTiles(0, gTextWindowFrame1_Gfx, 0x120, 0x214);
         InitWindows(sDummyWindowTemplate);
         sWindowIds[TEXT_WIN_ID] = AddWindowWithoutTileMap(sWindowTemplate_Text);
+#ifdef VER_64BIT
+        SetWindowAttribute(sWindowIds[TEXT_WIN_ID], 7, (uintptr_t)&sSaveFailedBuffers->window1TileData);
+        sWindowIds[CLOCK_WIN_ID] = AddWindowWithoutTileMap(sWindowTemplate_Clock);
+        SetWindowAttribute(sWindowIds[CLOCK_WIN_ID], 7, (uintptr_t)&sSaveFailedBuffers->window2TileData);
+#else
         SetWindowAttribute(sWindowIds[TEXT_WIN_ID], 7, (u32)&sSaveFailedBuffers->window1TileData);
         sWindowIds[CLOCK_WIN_ID] = AddWindowWithoutTileMap(sWindowTemplate_Clock);
         SetWindowAttribute(sWindowIds[CLOCK_WIN_ID], 7, (u32)&sSaveFailedBuffers->window2TileData);
+#endif
         DeactivateAllTextPrinters();
         ResetSpriteData();
         ResetTasks();

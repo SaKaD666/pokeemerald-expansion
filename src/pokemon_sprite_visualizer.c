@@ -53,9 +53,13 @@ static const u16 sBgColor[] = {RGB_WHITE};
 
 static struct PokemonSpriteVisualizer *GetStructPtr(u8 taskId)
 {
+#ifdef VER_64BIT
+    return (struct PokemonSpriteVisualizer *)GetPtrTaskArg(taskId, 20);
+#else
     u8 *taskDataPtr = (u8 *)(&gTasks[taskId].data[0]);
 
     return (struct PokemonSpriteVisualizer*)(T1_READ_PTR(taskDataPtr));
+#endif
 }
 
 //BgTemplates
@@ -561,6 +565,9 @@ static void VBlankCB(void)
 
 static void SetStructPtr(u8 taskId, void *ptr)
 {
+#ifdef VER_64BIT
+    SetPtrTaskArg(taskId, 20, ptr);
+#else
     u32 structPtr = (u32)(ptr);
     u8 *taskDataPtr = (u8 *)(&gTasks[taskId].data[0]);
 
@@ -568,6 +575,7 @@ static void SetStructPtr(u8 taskId, void *ptr)
     taskDataPtr[1] = structPtr >> 8;
     taskDataPtr[2] = structPtr >> 16;
     taskDataPtr[3] = structPtr >> 24;
+#endif
 }
 
 //Digit and arrow functions

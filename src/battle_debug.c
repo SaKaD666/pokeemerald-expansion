@@ -618,13 +618,20 @@ static void SwitchToDebugViewFromAiParty(u8 taskId);
 // code
 static struct BattleDebugMenu *GetStructPtr(u8 taskId)
 {
+#ifdef VER_64BIT
+    return (struct BattleDebugMenu *)GetPtrTaskArg(taskId, 16);
+#else
     u8 *taskDataPtr = (u8 *)(&gTasks[taskId].data[0]);
 
     return (struct BattleDebugMenu*)(T1_READ_PTR(taskDataPtr));
+#endif
 }
 
 static void SetStructPtr(u8 taskId, void *ptr)
 {
+#ifdef VER_64BIT
+    SetPtrTaskArg(taskId, 16, ptr);
+#else
     u32 structPtr = (u32)(ptr);
     u8 *taskDataPtr = (u8 *)(&gTasks[taskId].data[0]);
 
@@ -632,6 +639,7 @@ static void SetStructPtr(u8 taskId, void *ptr)
     taskDataPtr[1] = structPtr >> 8;
     taskDataPtr[2] = structPtr >> 16;
     taskDataPtr[3] = structPtr >> 24;
+#endif
 }
 
 static void MainCB2(void)
