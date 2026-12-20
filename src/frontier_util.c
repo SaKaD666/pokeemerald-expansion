@@ -3367,7 +3367,11 @@ static void PrintBannedSpeciesName(u8 windowId, u32 itemId, u8 y)
         sCaughtBannedSpeciesListTemplate.cursorPal,
         sCaughtBannedSpeciesListTemplate.cursorShadowPal
     };
+#ifdef VER_64BIT
+    u16 *list = GetPtrTaskArg(gSpecialVar_0x8006, 16);
+#else
     u16 *list = (u16 *) GetWordTaskArg(gSpecialVar_0x8006, tListPointerElemId);
+#endif
     AddTextPrinterParameterized4(windowId,
                                  sCaughtBannedSpeciesListTemplate.fontId,
                                  sCaughtBannedSpeciesListTemplate.item_X, y,
@@ -3392,7 +3396,11 @@ void ShowBattleFrontierCaughtBannedSpecies(void)
     u32 inputTaskId = CreateTask(Task_BannedSpeciesWindowInput, 3);
     gTasks[inputTaskId].tWindowId = windowId;
     gSpecialVar_0x8006 = inputTaskId;
+#ifdef VER_64BIT
+    SetPtrTaskArg(inputTaskId, 16, listItems);
+#else
     SetWordTaskArg(inputTaskId, tListPointerElemId, (u32)listItems);
+#endif
     u32 menuTaskId = ListMenuInit(&listTemplate, 0, 0);
     gTasks[inputTaskId].tMenuTaskId = menuTaskId;
     gTasks[inputTaskId].tArrowTaskId = TASK_NONE;
@@ -3416,7 +3424,11 @@ static void Task_BannedSpeciesWindowInput(u8 taskId)
         ScriptContext_Enable();
         if (gTasks[taskId].tArrowTaskId < TASK_NONE)
             RemoveScrollIndicatorArrowPair(gTasks[taskId].tArrowTaskId);
+#ifdef VER_64BIT
+        Free(GetPtrTaskArg(taskId, 16));
+#else
         Free((struct ListItem *)(GetWordTaskArg(taskId, tListPointerElemId)));
+#endif
         DestroyListMenuTask(gTasks[taskId].tMenuTaskId, NULL, NULL);
         ClearStdWindowAndFrame(gTasks[taskId].tWindowId, TRUE);
         RemoveWindow(gTasks[taskId].tWindowId);

@@ -481,7 +481,11 @@ void Task_MapPreviewScreen_NonFade(u8 taskId)
     switch (tState)
     {
     case 0:
+#ifdef VER_64BIT
+        SetPtrTaskArg(taskId, 16, gMain.vblankCallback);
+#else
         SetWordTaskArg(taskId, 5, (uintptr_t)gMain.vblankCallback);
+#endif
         SetVBlankCallback(NULL);
         MapPreview_InitBgs();
         MapPreview_LoadGfx(tMapSecId);
@@ -509,7 +513,11 @@ void Task_MapPreviewScreen_NonFade(u8 taskId)
             else
                 BeginNormalPaletteFade(PALETTES_ALL, -1, 16, 0, RGB_BLACK);
 
+#ifdef VER_64BIT
+            SetVBlankCallback(GetPtrTaskArg(taskId, 16));
+#else
             SetVBlankCallback((IntrCallback)GetWordTaskArg(taskId, 5));
+#endif
             tState++;
         }
         break;
