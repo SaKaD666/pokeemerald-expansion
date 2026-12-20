@@ -425,7 +425,11 @@ void StartPokemonJump(u16 partyId, MainCallback exitCallback)
             sPokemonJump->multiplayerId = GetMultiplayerId();
             InitJumpMonInfo(&sPokemonJump->monInfo[sPokemonJump->multiplayerId], &gParties[B_TRAINER_PLAYER][partyId]);
             InitGame(sPokemonJump);
+#ifdef VER_64BIT
+            SetPtrTaskArg(taskId, 16, sPokemonJump);
+#else
             SetWordTaskArg(taskId, 2, (u32)sPokemonJump);
+#endif
             SetMainCallback2(CB2_PokemonJump);
             return;
         }
@@ -1518,7 +1522,11 @@ static void Task_CommunicateMonInfo(u8 taskId)
 {
     int i;
     s16 *data = gTasks[taskId].data;
+#ifdef VER_64BIT
+    struct PokemonJump *jump = GetPtrTaskArg(taskId, 16);
+#else
     struct PokemonJump *jump = (struct PokemonJump *)GetWordTaskArg(taskId, DATAIDX_GAME_STRUCT);
+#endif
 
     switch (tState)
     {
@@ -1552,7 +1560,11 @@ static void Task_CommunicateMonInfo(u8 taskId)
 static void SetTaskWithPokeJumpStruct(TaskFunc func, u8 taskPriority)
 {
     u8 taskId = CreateTask(func, taskPriority);
+#ifdef VER_64BIT
+    SetPtrTaskArg(taskId, 16, sPokemonJump);
+#else
     SetWordTaskArg(taskId, DATAIDX_GAME_STRUCT, (u32)sPokemonJump);
+#endif
 }
 
 #undef tState
@@ -2879,7 +2891,11 @@ static void StartPokeJumpGfx(struct PokemonJumpGfx *jumpGfx)
     InitPokeJumpGfx(sPokemonJumpGfx);
     taskId = CreateTask(Task_RunPokeJumpGfxFunc, 3);
     sPokemonJumpGfx->taskId = taskId;
+#ifdef VER_64BIT
+    SetPtrTaskArg(sPokemonJumpGfx->taskId, 16, sPokemonJumpGfx);
+#else
     SetWordTaskArg(sPokemonJumpGfx->taskId, 2, (u32) sPokemonJumpGfx);
+#endif
     SetUpPokeJumpGfxFunc(LoadPokeJumpGfx);
 }
 
@@ -3009,7 +3025,11 @@ static bool32 IsPokeJumpGfxFuncFinished(void)
 
 static void SetUpPokeJumpGfxFunc(void (*func)(void))
 {
+#ifdef VER_64BIT
+    SetPtrTaskArg(sPokemonJumpGfx->taskId, 20, func);
+#else
     SetWordTaskArg(sPokemonJumpGfx->taskId, 0, (u32) func);
+#endif
     sPokemonJumpGfx->mainState = 0;
     sPokemonJumpGfx->funcFinished = FALSE;
 }
@@ -3019,7 +3039,11 @@ static void Task_RunPokeJumpGfxFunc(u8 taskId)
     if (!sPokemonJumpGfx->funcFinished)
     {
         // Read the function set in the data by SetUpPokeJumpGfxFunc
+#ifdef VER_64BIT
+        void (*func)(void) = GetPtrTaskArg(taskId, 20);
+#else
         void (*func)(void) = (void *)(GetWordTaskArg(taskId, 0));
+#endif
 
         func();
     }

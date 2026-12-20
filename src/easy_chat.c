@@ -1257,8 +1257,13 @@ void DoEasyChatScreen(u8 type, u16 *words, MainCallback exitCallback, u8 display
     taskId = CreateTask(Task_InitEasyChatScreen, 0);
     gTasks[taskId].tType = type;
     gTasks[taskId].tPersonType = displayedPersonType;
+#ifdef VER_64BIT
+    SetPtrTaskArg(taskId, 16, words);
+    SetPtrTaskArg(taskId, 20, exitCallback);
+#else
     SetWordTaskArg(taskId, TASKIDX_WORDS, (u32)words);
     SetWordTaskArg(taskId, TASKIDX_EXIT_CALLBACK, (u32)exitCallback);
+#endif
     SetMainCallback2(CB2_EasyChatScreen);
 }
 
@@ -1344,7 +1349,11 @@ static void Task_EasyChatScreen(u8 taskId)
         break;
     case MAINSTATE_EXIT:
         if (!gPaletteFade.active)
+#ifdef VER_64BIT
+            ExitEasyChatScreen(GetPtrTaskArg(taskId, 20));
+#else
             ExitEasyChatScreen((MainCallback)GetWordTaskArg(taskId, TASKIDX_EXIT_CALLBACK));
+#endif
         break;
     case MAINSTATE_WAIT_FADE_IN:
         if (!gPaletteFade.active)
@@ -1372,21 +1381,37 @@ static bool8 InitEasyChatScreen(u8 taskId)
         if (!InitEasyChatScreenWordData())
         {
             // Alloc failed, exit
+#ifdef VER_64BIT
+            ExitEasyChatScreen(GetPtrTaskArg(taskId, 20));
+#else
             ExitEasyChatScreen((MainCallback)GetWordTaskArg(taskId, TASKIDX_EXIT_CALLBACK));
+#endif
         }
         break;
     case 2:
+#ifdef VER_64BIT
+        if (!InitEasyChatScreenStruct(tType, GetPtrTaskArg(taskId, 16), tPersonType))
+#else
         if (!InitEasyChatScreenStruct(tType, (u16 *)GetWordTaskArg(taskId, TASKIDX_WORDS), tPersonType))
+#endif
         {
             // Alloc failed, exit
+#ifdef VER_64BIT
+            ExitEasyChatScreen(GetPtrTaskArg(taskId, 20));
+#else
             ExitEasyChatScreen((MainCallback)GetWordTaskArg(taskId, TASKIDX_EXIT_CALLBACK));
+#endif
         }
         break;
     case 3:
         if (!InitEasyChatScreenControl())
         {
             // Alloc failed, exit
+#ifdef VER_64BIT
+            ExitEasyChatScreen(GetPtrTaskArg(taskId, 20));
+#else
             ExitEasyChatScreen((MainCallback)GetWordTaskArg(taskId, TASKIDX_EXIT_CALLBACK));
+#endif
         }
         break;
     case 4:
