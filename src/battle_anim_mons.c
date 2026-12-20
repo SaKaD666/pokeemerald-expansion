@@ -1781,13 +1781,21 @@ void PrepareAffineAnimInTaskData(struct Task *task, u8 spriteId, const union Aff
     task->data[10] = 0x100;
     task->data[11] = 0x100;
     task->data[12] = 0;
+#ifdef VER_64BIT
+    SetPtrTaskArg(task - gTasks, 16, affineAnimCmds);
+#else
     StorePointerInVars(&task->data[13], &task->data[14], affineAnimCmds);
+#endif
     PrepareBattlerSpriteForRotScale(spriteId, ST_OAM_OBJ_NORMAL);
 }
 
 bool8 RunAffineAnimFromTaskData(struct Task *task)
 {
+#ifdef VER_64BIT
+    sAnimTaskAffineAnim = &((union AffineAnimCmd *)GetPtrTaskArg(task - gTasks, 16))[task->data[7]];
+#else
     sAnimTaskAffineAnim = &((union AffineAnimCmd *)LoadPointerFromVars(task->data[13], task->data[14]))[task->data[7]];
+#endif
     switch (sAnimTaskAffineAnim->type)
     {
     default:
