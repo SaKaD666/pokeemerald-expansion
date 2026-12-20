@@ -294,8 +294,12 @@ bool8 FldEff_UseCutOnGrass(void)
 {
     u8 taskId = CreateFieldMoveTask();
 
+#ifdef VER_64BIT
+    SetPtrTaskArg(taskId, 16, StartCutGrassFieldEffect);
+#else
     gTasks[taskId].data[8] = (u32)StartCutGrassFieldEffect >> 16;
     gTasks[taskId].data[9] = (u32)StartCutGrassFieldEffect;
+#endif
     IncrementGameStat(GAME_STAT_USED_CUT);
     return FALSE;
 }
@@ -310,8 +314,12 @@ bool8 FldEff_UseCutOnTree(void)
 {
     u8 taskId = CreateFieldMoveTask();
 
+#ifdef VER_64BIT
+    SetPtrTaskArg(taskId, 16, StartCutTreeFieldEffect);
+#else
     gTasks[taskId].data[8] = (u32)StartCutTreeFieldEffect >> 16;
     gTasks[taskId].data[9] = (u32)StartCutTreeFieldEffect;
+#endif
     IncrementGameStat(GAME_STAT_USED_CUT);
     return FALSE;
 }

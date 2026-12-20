@@ -41,8 +41,12 @@ bool8 FldEff_UseDig(void)
 {
     u8 taskId = CreateFieldMoveTask();
 
+#ifdef VER_64BIT
+    SetPtrTaskArg(taskId, 16, StartDigFieldEffect);
+#else
     gTasks[taskId].data[8] = (u32)StartDigFieldEffect >> 16;
     gTasks[taskId].data[9] = (u32)StartDigFieldEffect;
+#endif
     if (!ShouldDoBrailleDigEffect())
         SetPlayerAvatarTransitionFlags(PLAYER_AVATAR_FLAG_ON_FOOT);
     return FALSE;

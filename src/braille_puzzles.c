@@ -264,13 +264,21 @@ bool8 FldEff_UsePuzzleEffect(void)
 
     if (sIsRegisteelPuzzle == TRUE)
     {
+#ifdef VER_64BIT
+        SetPtrTaskArg(taskId, 16, UseRegisteelHm_Callback);
+#else
         gTasks[taskId].data[8] = (u32)UseRegisteelHm_Callback >> 16;
         gTasks[taskId].data[9] = (u32)UseRegisteelHm_Callback;
+#endif
     }
     else
     {
+#ifdef VER_64BIT
+        SetPtrTaskArg(taskId, 16, UseRegirockHm_Callback);
+#else
         gTasks[taskId].data[8] = (u32)UseRegirockHm_Callback >> 16;
         gTasks[taskId].data[9] = (u32)UseRegirockHm_Callback;
+#endif
     }
     return FALSE;
 }

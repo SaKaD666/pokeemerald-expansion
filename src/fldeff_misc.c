@@ -578,8 +578,12 @@ bool8 FldEff_UseSecretPowerCave(void)
 {
     u8 taskId = CreateFieldMoveTask();
 
+#ifdef VER_64BIT
+    SetPtrTaskArg(taskId, 16, StartSecretBaseCaveFieldEffect);
+#else
     gTasks[taskId].data[8] = (u32)StartSecretBaseCaveFieldEffect >> 16;
     gTasks[taskId].data[9] = (u32)StartSecretBaseCaveFieldEffect;
+#endif
 
     return FALSE;
 }
@@ -638,8 +642,12 @@ bool8 FldEff_UseSecretPowerTree(void)
 {
     u8 taskId = CreateFieldMoveTask();
 
+#ifdef VER_64BIT
+    SetPtrTaskArg(taskId, 16, StartSecretBaseTreeFieldEffect);
+#else
     gTasks[taskId].data[8] = (u32)StartSecretBaseTreeFieldEffect >> 16;
     gTasks[taskId].data[9] = (u32)StartSecretBaseTreeFieldEffect;
+#endif
 
     return FALSE;
 }
@@ -712,8 +720,12 @@ bool8 FldEff_UseSecretPowerShrub(void)
 {
     u8 taskId = CreateFieldMoveTask();
 
+#ifdef VER_64BIT
+    SetPtrTaskArg(taskId, 16, StartSecretBaseShrubFieldEffect);
+#else
     gTasks[taskId].data[8] = (u32)StartSecretBaseShrubFieldEffect >> 16;
     gTasks[taskId].data[9] = (u32)StartSecretBaseShrubFieldEffect;
+#endif
 
     return FALSE;
 }

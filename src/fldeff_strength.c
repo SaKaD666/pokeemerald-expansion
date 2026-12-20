@@ -37,8 +37,12 @@ static void FieldCallback_Strength(void)
 bool8 FldEff_UseStrength(void)
 {
     u8 taskId = CreateFieldMoveTask();
+#ifdef VER_64BIT
+    SetPtrTaskArg(taskId, 16, StartStrengthFieldEffect);
+#else
     gTasks[taskId].data[8] = (u32)StartStrengthFieldEffect >> 16;
     gTasks[taskId].data[9] = (u32)StartStrengthFieldEffect;
+#endif
     GetMonNickname(&gParties[B_TRAINER_PLAYER][gFieldEffectArguments[0]], gStringVar1);
     return FALSE;
 }
