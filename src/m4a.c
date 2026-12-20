@@ -297,7 +297,11 @@ void m4aMPlayImmInit(struct MusicPlayerInfo *mplayInfo)
         {
             if (track->flags & MPT_FLG_START)
             {
+#ifdef VER_64BIT
+                CpuFill32(0, track, offsetof(struct MusicPlayerTrack, cmdPtr));
+#else
                 Clear64byte(track);
+#endif
                 track->flags = MPT_FLG_EXIST;
                 track->bendRange = 2;
                 track->volX = 64;
@@ -676,7 +680,11 @@ void MPlayOpen(struct MusicPlayerInfo *mplayInfo, struct MusicPlayerTrack *track
 
     soundInfo->ident++;
 
+#ifdef VER_64BIT
+    CpuFill32(0, mplayInfo, sizeof(*mplayInfo));
+#else
     Clear64byte(mplayInfo);
+#endif
 
     mplayInfo->tracks = tracks;
     mplayInfo->trackCount = trackCount;
