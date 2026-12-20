@@ -5476,6 +5476,13 @@ const u8 *GetTrainerPartnerName(void)
     }
 }
 
+#ifdef VER_64BIT
+#define READ_PTR_FROM_TASK(taskId, dataId)                      \
+    ((void *)GetPtrTaskArg(taskId, (dataId) + 16))
+
+#define STORE_PTR_IN_TASK(ptr, taskId, dataId)                  \
+    SetPtrTaskArg(taskId, (dataId) + 16, ptr)
+#else
 #define READ_PTR_FROM_TASK(taskId, dataId)                      \
     (void *)(                                                   \
     ((u16)(gTasks[taskId].data[dataId]) |                       \
@@ -5486,6 +5493,7 @@ const u8 *GetTrainerPartnerName(void)
     gTasks[taskId].data[dataId] = (u32)(ptr);                  \
     gTasks[taskId].data[dataId + 1] = (u32)(ptr) >> 16;        \
 }
+#endif
 
 #define sAnimId    data[2]
 #define sAnimDelay data[3]

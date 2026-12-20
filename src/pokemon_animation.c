@@ -489,11 +489,15 @@ enum BackAnim GetSpeciesBackAnimSet(enum Species species)
 // as 0xFFFFXXXX instead of the desired 0x02YYXXXX.
 // By dumb luck, this is not an issue in vanilla. However,
 // changing the link order revealed this bug.
+#ifdef VER_64BIT
+#define ANIM_SPRITE(taskId)   ((struct Sprite *)GetPtrTaskArg(taskId, 16))
+#else
 #if MODERN || defined(BUGFIX)
 #define ANIM_SPRITE(taskId)   ((struct Sprite *)((gTasks[taskId].tPtrHi << 16) | ((u16)gTasks[taskId].tPtrLo)))
 #else
 #define ANIM_SPRITE(taskId)   ((struct Sprite *)((gTasks[taskId].tPtrHi << 16) | (gTasks[taskId].tPtrLo)))
 #endif //MODERN || BUGFIX
+#endif
 
 static void Task_HandleMonAnimation(u8 taskId)
 {
@@ -540,8 +544,12 @@ static void Task_HandleMonAnimation(u8 taskId)
 void LaunchAnimationTaskForFrontSprite(struct Sprite *sprite, enum AnimFunctionIDs frontAnimId)
 {
     u8 taskId = CreateTask(Task_HandleMonAnimation, 128);
+#ifdef VER_64BIT
+    SetPtrTaskArg(taskId, 16, sprite);
+#else
     gTasks[taskId].tPtrHi = (u32)(sprite) >> 16;
     gTasks[taskId].tPtrLo = (u32)(sprite);
+#endif
     gTasks[taskId].tAnimId = frontAnimId;
 }
 
@@ -558,8 +566,12 @@ void LaunchAnimationTaskForBackSprite(struct Sprite *sprite, enum BackAnim backA
     enum AnimFunctionIDs animId;
 
     taskId = CreateTask(Task_HandleMonAnimation, 128);
+#ifdef VER_64BIT
+    SetPtrTaskArg(taskId, 16, sprite);
+#else
     gTasks[taskId].tPtrHi = (u32)(sprite) >> 16;
     gTasks[taskId].tPtrLo = (u32)(sprite);
+#endif
 
     battler = sprite->data[0];
     nature = GetNature(GetBattlerMon(battler));

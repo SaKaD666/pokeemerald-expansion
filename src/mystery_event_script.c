@@ -59,7 +59,11 @@ static void InitMysteryEventScript(struct ScriptContext *ctx, u8 *script)
 {
     InitScriptContext(ctx, gMysteryEventScriptCmdTable, gMysteryEventScriptCmdTableEnd);
     SetupBytecodeScript(ctx, script);
+#ifdef VER_64BIT
+    ctx->mScriptBase = (uintptr_t)script;
+#else
     ctx->mScriptBase = (u32)script;
+#endif
     ctx->mOffset = 0;
     ctx->mStatus = MEVENT_STATUS_LOAD_OK;
     ctx->mValid = FALSE;

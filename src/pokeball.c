@@ -736,7 +736,11 @@ static void Task_PlayCryWhenReleasedFromBall(u8 taskId)
     enum Species species = gTasks[taskId].tCryTaskSpecies;
     enum BattlerId battler = gTasks[taskId].tCryTaskBattler;
     u8 monSpriteId = gTasks[taskId].tCryTaskMonSpriteId;
+#ifdef VER_64BIT
+    struct Pokemon *mon = (struct Pokemon *)GetPtrTaskArg(taskId, 16);
+#else
     struct Pokemon *mon = (void *)(u32)((gTasks[taskId].tCryTaskMonPtr1 << 16) | (u16)(gTasks[taskId].tCryTaskMonPtr2));
+#endif
 
     switch (gTasks[taskId].tCryTaskState)
     {
@@ -873,8 +877,12 @@ static void SpriteCB_ReleaseMonFromBall(struct Sprite *sprite)
         gTasks[taskId].tCryTaskWantedCry = wantedCryCase;
         gTasks[taskId].tCryTaskBattler = battler;
         gTasks[taskId].tCryTaskMonSpriteId = gBattlerSpriteIds[sprite->sBattler];
+#ifdef VER_64BIT
+        SetPtrTaskArg(taskId, 16, mon);
+#else
         gTasks[taskId].tCryTaskMonPtr1 = (u32)(mon) >> 16;
         gTasks[taskId].tCryTaskMonPtr2 = (u32)(mon);
+#endif
         gTasks[taskId].tCryTaskState = 0;
     }
 

@@ -2393,18 +2393,26 @@ static void Swap_Task_HandleYesNo(u8 taskId)
             {
                 // Selected Yes
                 gTasks[taskId].tSaidYes = TRUE;
+#ifdef VER_64BIT
+                gTasks[taskId].func = (TaskFunc)GetPtrTaskArg(taskId, 16);
+#else
                 hiPtr = gTasks[taskId].tFollowUpTaskPtrHi;
                 loPtr = gTasks[taskId].tFollowUpTaskPtrLo;
                 gTasks[taskId].func = (void *)((hiPtr << 16) | loPtr);
+#endif
             }
             else
             {
                 // Selected No
                 gTasks[taskId].tSaidYes = FALSE;
                 Swap_ErasePopupMenu(SWAP_WIN_YES_NO);
+#ifdef VER_64BIT
+                gTasks[taskId].func = (TaskFunc)GetPtrTaskArg(taskId, 16);
+#else
                 hiPtr = gTasks[taskId].tFollowUpTaskPtrHi;
                 loPtr = gTasks[taskId].tFollowUpTaskPtrLo;
                 gTasks[taskId].func = (void *)((hiPtr << 16) | loPtr);
+#endif
             }
         }
         else if (JOY_NEW(B_BUTTON))
@@ -2412,9 +2420,13 @@ static void Swap_Task_HandleYesNo(u8 taskId)
             PlaySE(SE_SELECT);
             gTasks[taskId].tSaidYes = FALSE;
             Swap_ErasePopupMenu(SWAP_WIN_YES_NO);
+#ifdef VER_64BIT
+            gTasks[taskId].func = (TaskFunc)GetPtrTaskArg(taskId, 16);
+#else
             hiPtr = gTasks[taskId].tFollowUpTaskPtrHi;
             loPtr = gTasks[taskId].tFollowUpTaskPtrLo;
             gTasks[taskId].func = (void *)((hiPtr << 16) | loPtr);
+#endif
         }
         else if (JOY_REPEAT(DPAD_UP))
         {
@@ -2440,8 +2452,12 @@ static void Swap_HandleQuitSwappingResponse(u8 taskId)
     else
     {
         gTasks[taskId].tState = 0;
+#ifdef VER_64BIT
+        SetPtrTaskArg(taskId, 16, Swap_Task_HandleChooseMons);
+#else
         gTasks[taskId].tFollowUpTaskPtrHi = (u32)(Swap_Task_HandleChooseMons) >> 16;
         gTasks[taskId].tFollowUpTaskPtrLo = (u32)(Swap_Task_HandleChooseMons);
+#endif
         gTasks[taskId].tFollowUpTaskState = STATE_CHOOSE_MONS_HANDLE_INPUT;
         gTasks[taskId].func = Swap_Task_ScreenInfoTransitionIn;
     }
@@ -2454,8 +2470,12 @@ static void Swap_AskQuitSwapping(u8 taskId)
         Swap_PrintOnInfoWindow(gText_QuitSwapping);
         sFactorySwapScreen->monSwapped = FALSE;
         gTasks[taskId].tState = STATE_YESNO_SHOW;
+#ifdef VER_64BIT
+        SetPtrTaskArg(taskId, 16, Swap_HandleQuitSwappingResponse);
+#else
         gTasks[taskId].tFollowUpTaskPtrHi = (u32)(Swap_HandleQuitSwappingResponse) >> 16;
         gTasks[taskId].tFollowUpTaskPtrLo = (u32)(Swap_HandleQuitSwappingResponse);
+#endif
         gTasks[taskId].func = Swap_Task_HandleYesNo;
     }
 }
@@ -2471,8 +2491,12 @@ static void Swap_HandleAcceptMonResponse(u8 taskId)
     else
     {
         gTasks[taskId].tState = 0;
+#ifdef VER_64BIT
+        SetPtrTaskArg(taskId, 16, Swap_Task_HandleChooseMons);
+#else
         gTasks[taskId].tFollowUpTaskPtrHi = (u32)(Swap_Task_HandleChooseMons) >> 16;
         gTasks[taskId].tFollowUpTaskPtrLo = (u32)(Swap_Task_HandleChooseMons);
+#endif
         gTasks[taskId].tFollowUpTaskState = STATE_CHOOSE_MONS_HANDLE_INPUT;
         gTasks[taskId].func = Swap_Task_ScreenInfoTransitionIn;
     }
@@ -2486,8 +2510,12 @@ static void Swap_AskAcceptMon(u8 taskId)
         Swap_PrintOnInfoWindow(gText_AcceptThisPkmn);
         sFactorySwapScreen->monSwapped = TRUE;
         gTasks[taskId].tState = STATE_YESNO_SHOW;
+#ifdef VER_64BIT
+        SetPtrTaskArg(taskId, 16, Swap_HandleAcceptMonResponse);
+#else
         gTasks[taskId].tFollowUpTaskPtrHi = (u32)(Swap_HandleAcceptMonResponse) >> 16;
         gTasks[taskId].tFollowUpTaskPtrLo = (u32)(Swap_HandleAcceptMonResponse);
+#endif
         gTasks[taskId].func = Swap_Task_HandleYesNo;
     }
 }
@@ -2522,8 +2550,12 @@ static void Swap_Task_HandleMenu(u8 taskId)
                 CloseMonPic(sFactorySwapScreen->monPic, &sFactorySwapScreen->monPicAnimating, TRUE);
                 Swap_ErasePopupMenu(SWAP_WIN_OPTIONS);
                 gTasks[taskId].tState = 0;
+#ifdef VER_64BIT
+                SetPtrTaskArg(taskId, 16, Swap_Task_HandleChooseMons);
+#else
                 gTasks[taskId].tFollowUpTaskPtrHi = (u32)(Swap_Task_HandleChooseMons) >> 16;
                 gTasks[taskId].tFollowUpTaskPtrLo = (u32)(Swap_Task_HandleChooseMons);
+#endif
                 gTasks[taskId].tFollowUpTaskState = STATE_CHOOSE_MONS_HANDLE_INPUT;
                 gTasks[taskId].func = Swap_Task_ScreenInfoTransitionIn;
             }
@@ -2569,8 +2601,12 @@ static void Swap_Task_HandleChooseMons(u8 taskId)
             sFactorySwapScreen->fadeSpeciesNameActive = FALSE;
             Swap_PrintMonSpeciesAtFade();
             Swap_EraseSpeciesWindow();
+#ifdef VER_64BIT
+            SetPtrTaskArg(taskId, 16, Swap_AskQuitSwapping);
+#else
             gTasks[taskId].tFollowUpTaskPtrHi = (u32)(Swap_AskQuitSwapping) >> 16;
             gTasks[taskId].tFollowUpTaskPtrLo = (u32)(Swap_AskQuitSwapping);
+#endif
             gTasks[taskId].tState = 0;
             gTasks[taskId].tFollowUpTaskState = 0;
             gTasks[taskId].func = Swap_Task_ScreenInfoTransitionOut;
@@ -2983,9 +3019,13 @@ static void Swap_Task_ScreenInfoTransitionOut(u8 taskId)
          && gTasks[taskId].tSlideFinishedCancel == TRUE)
         {
             gTasks[taskId].tState = gTasks[taskId].tFollowUpTaskState;
+#ifdef VER_64BIT
+            gTasks[taskId].func = (TaskFunc)GetPtrTaskArg(taskId, 16);
+#else
             hiPtr = gTasks[taskId].tFollowUpTaskPtrHi;
             loPtr = gTasks[taskId].tFollowUpTaskPtrLo;
             gTasks[taskId].func = (void *)((hiPtr << 16) | (loPtr));
+#endif
         }
         break;
     }
@@ -3090,9 +3130,13 @@ static void Swap_Task_ScreenInfoTransitionIn(u8 taskId)
         Swap_EraseSpeciesAtFadeWindow();
         sFactorySwapScreen->fadeSpeciesNameActive = TRUE;
         gTasks[taskId].tState = gTasks[taskId].tFollowUpTaskState;
+#ifdef VER_64BIT
+        gTasks[taskId].func = (TaskFunc)GetPtrTaskArg(taskId, 16);
+#else
         hiPtr = gTasks[taskId].tFollowUpTaskPtrHi;
         loPtr = gTasks[taskId].tFollowUpTaskPtrLo;
         gTasks[taskId].func = (void *)((hiPtr << 16) | (loPtr));
+#endif
         break;
     }
 }
@@ -3154,8 +3198,12 @@ static void Swap_Task_SwitchPartyScreen(u8 taskId)
         break;
     case 4:
         gTasks[taskId].tState = 0;
+#ifdef VER_64BIT
+        SetPtrTaskArg(taskId, 16, Swap_Task_HandleChooseMons);
+#else
         gTasks[taskId].tFollowUpTaskPtrHi = (u32)(Swap_Task_HandleChooseMons) >> 16;
         gTasks[taskId].tFollowUpTaskPtrLo = (u32)(Swap_Task_HandleChooseMons);
+#endif
         gTasks[taskId].tFollowUpTaskState = STATE_CHOOSE_MONS_HANDLE_INPUT;
         gTasks[taskId].func = Swap_Task_ScreenInfoTransitionIn;
         break;
@@ -3919,8 +3967,12 @@ static void Swap_OptionRechoose(u8 taskId)
     CloseMonPic(sFactorySwapScreen->monPic, &sFactorySwapScreen->monPicAnimating, TRUE);
     Swap_ErasePopupMenu(SWAP_WIN_OPTIONS);
     gTasks[taskId].tState = 0;
+#ifdef VER_64BIT
+    SetPtrTaskArg(taskId, 16, Swap_Task_HandleChooseMons);
+#else
     gTasks[taskId].tFollowUpTaskPtrHi = (u32)(Swap_Task_HandleChooseMons) >> 16;
     gTasks[taskId].tFollowUpTaskPtrLo = (u32)(Swap_Task_HandleChooseMons);
+#endif
     gTasks[taskId].tFollowUpTaskState = STATE_CHOOSE_MONS_HANDLE_INPUT;
     gTasks[taskId].func = Swap_Task_ScreenInfoTransitionIn;
 }
@@ -3933,8 +3985,12 @@ static void Swap_RunActionFunc(u8 taskId)
 
 static void Swap_ActionCancel(u8 taskId)
 {
+#ifdef VER_64BIT
+    SetPtrTaskArg(taskId, 16, Swap_AskQuitSwapping);
+#else
     gTasks[taskId].tFollowUpTaskPtrHi = (u32)(Swap_AskQuitSwapping) >> 16;
     gTasks[taskId].tFollowUpTaskPtrLo = (u32)(Swap_AskQuitSwapping);
+#endif
     gTasks[taskId].tState = 0;
     gTasks[taskId].tFollowUpTaskState = 0;
     gTasks[taskId].func = Swap_Task_ScreenInfoTransitionOut;
@@ -3942,8 +3998,12 @@ static void Swap_ActionCancel(u8 taskId)
 
 static void Swap_ActionPkmnForSwap(u8 taskId)
 {
+#ifdef VER_64BIT
+    SetPtrTaskArg(taskId, 16, Swap_Task_SwitchPartyScreen);
+#else
     gTasks[taskId].tFollowUpTaskPtrHi = (u32)(Swap_Task_SwitchPartyScreen) >> 16;
     gTasks[taskId].tFollowUpTaskPtrLo = (u32)(Swap_Task_SwitchPartyScreen);
+#endif
     gTasks[taskId].tFollowUpTaskState = 0;
     gTasks[taskId].tState = 0;
     gTasks[taskId].func = Swap_Task_ScreenInfoTransitionOut;
@@ -3953,8 +4013,12 @@ static void Swap_ActionMon(u8 taskId)
 {
     if (!sFactorySwapScreen->inEnemyScreen)
     {
+#ifdef VER_64BIT
+        SetPtrTaskArg(taskId, 16, Swap_Task_HandleMenu);
+#else
         gTasks[taskId].tFollowUpTaskPtrHi = (u32)(Swap_Task_HandleMenu) >> 16;
         gTasks[taskId].tFollowUpTaskPtrLo = (u32)(Swap_Task_HandleMenu);
+#endif
         gTasks[taskId].tFollowUpTaskState = STATE_MENU_INIT;
     }
     else if (Swap_AlreadyHasSameSpecies(sFactorySwapScreen->cursorPos) == TRUE)
@@ -3967,8 +4031,12 @@ static void Swap_ActionMon(u8 taskId)
     }
     else
     {
+#ifdef VER_64BIT
+        SetPtrTaskArg(taskId, 16, Swap_AskAcceptMon);
+#else
         gTasks[taskId].tFollowUpTaskPtrHi = (u32)(Swap_AskAcceptMon) >> 16;
         gTasks[taskId].tFollowUpTaskPtrLo = (u32)(Swap_AskAcceptMon);
+#endif
         gTasks[taskId].tFollowUpTaskState = 0;
     }
     gTasks[taskId].tState = 0;

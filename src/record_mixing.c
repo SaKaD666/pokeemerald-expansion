@@ -462,20 +462,36 @@ static void Task_MixingRecordsRecv(u8 taskId)
             task->func = Task_SendPacket;
             if (Link_AnyPartnersPlayingRubyOrSapphire())
             {
+#ifdef VER_64BIT
+                SetPtrTaskArg(taskId, 16, sSentRecord);
+#else
                 StorePtrInTaskData(sSentRecord, (u16*) &task->tSentRecord);
+#endif
                 subTaskId = CreateTask(Task_CopyReceiveBuffer, 80);
                 task->tCopyTaskId = subTaskId;
                 gTasks[subTaskId].tParentTaskId = taskId;
+#ifdef VER_64BIT
+                SetPtrTaskArg(subTaskId, 20, sReceivedRecords);
+#else
                 StorePtrInTaskData(sReceivedRecords, (u16*) &gTasks[subTaskId].tRecvRecords);
+#endif
                 sRecordStructSize = sizeof(struct PlayerRecordRS);
             }
             else
             {
+#ifdef VER_64BIT
+                SetPtrTaskArg(taskId, 16, sSentRecord);
+#else
                 StorePtrInTaskData(sSentRecord, (u16*)  &task->tSentRecord);
+#endif
                 subTaskId = CreateTask(Task_CopyReceiveBuffer, 80);
                 task->tCopyTaskId = subTaskId;
                 gTasks[subTaskId].tParentTaskId = taskId;
+#ifdef VER_64BIT
+                SetPtrTaskArg(subTaskId, 20, sReceivedRecords);
+#else
                 StorePtrInTaskData(sReceivedRecords,(u16*) &gTasks[subTaskId].tRecvRecords);
+#endif
                 sRecordStructSize = sizeof(struct PlayerRecordEmerald);
             }
         }
@@ -497,7 +513,11 @@ static void Task_SendPacket(u8 taskId)
     {
     case 0: // Copy record data chunk to send buffer
         {
+#ifdef VER_64BIT
+            void *recordData = (u8 *)GetPtrTaskArg(taskId, 16) + task->tNumChunksSent * BUFFER_CHUNK_SIZE;
+#else
             void *recordData = LoadPtrFromTaskData((u16*)&task->tSentRecord) + task->tNumChunksSent * BUFFER_CHUNK_SIZE;
+#endif
 
             memcpy(gBlockSendBuffer, recordData, BUFFER_CHUNK_SIZE);
             task->tState++;
@@ -539,7 +559,11 @@ static void Task_CopyReceiveBuffer(u8 taskId)
         {
             if ((status >> i) & 1)
             {
+#ifdef VER_64BIT
+                void *dest = (u8 *)GetPtrTaskArg(taskId, 20) + task->tNumChunksRecv(i) * BUFFER_CHUNK_SIZE + sRecordStructSize * i;
+#else
                 void *dest = LoadPtrFromTaskData((u16*) &task->tRecvRecords) + task->tNumChunksRecv(i) * BUFFER_CHUNK_SIZE + sRecordStructSize * i;
+#endif
                 void *src = GetPlayerRecvBuffer(i);
                 if ((task->tNumChunksRecv(i) + 1) * BUFFER_CHUNK_SIZE > sRecordStructSize)
                     memcpy(dest, src, sRecordStructSize - task->tNumChunksRecv(i) * BUFFER_CHUNK_SIZE);
