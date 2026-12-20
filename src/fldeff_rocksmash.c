@@ -125,7 +125,11 @@ static void Task_DoFieldMove_WaitForMon(u8 taskId)
 static void Task_DoFieldMove_RunFunc(u8 taskId)
 {
     // The function for the field move to do is stored in halves across data[8] and data[9]
+#ifdef VER_64BIT
+    void (*fieldMoveFunc)(void) = GetPtrTaskArg(taskId, 16);
+#else
     void (*fieldMoveFunc)(void) = (void (*)(void))(((u16)gTasks[taskId].data[8] << 16) | (u16)gTasks[taskId].data[9]);
+#endif
 
     fieldMoveFunc();
     gPlayerAvatar.preventStep = FALSE;
@@ -167,8 +171,12 @@ bool8 FldEff_UseRockSmash(void)
 {
     u8 taskId = CreateFieldMoveTask();
 
+#ifdef VER_64BIT
+    SetPtrTaskArg(taskId, 16, FieldMove_RockSmash);
+#else
     gTasks[taskId].data[8] = (u32)FieldMove_RockSmash >> 16;
     gTasks[taskId].data[9] = (u32)FieldMove_RockSmash;
+#endif
     IncrementGameStat(GAME_STAT_USED_ROCK_SMASH);
     return FALSE;
 }

@@ -1211,8 +1211,13 @@ static bool32 AnimateDoorFrame(struct DoorGraphics *gfx, struct DoorAnimFrame *f
 static void Task_AnimateDoor(u8 taskId)
 {
     u16 *data = (u16*) gTasks[taskId].data;
+#ifdef VER_64BIT
+    struct DoorAnimFrame *frames = GetPtrTaskArg(taskId, 16);
+    struct DoorGraphics *gfx = GetPtrTaskArg(taskId, 20);
+#else
     struct DoorAnimFrame *frames = (struct DoorAnimFrame *)(tFramesHi << 16 | tFramesLo);
     struct DoorGraphics *gfx = (struct DoorGraphics *)(tGfxHi << 16 | tGfxLo);
+#endif
 
     if (AnimateDoorFrame(gfx, frames, gTasks[taskId].data) == FALSE)
         DestroyTask(taskId);
@@ -1250,11 +1255,16 @@ static s8 StartDoorAnimationTask(const struct DoorGraphics *gfx, const struct Do
         tX = x;
         tY = y;
 
+#ifdef VER_64BIT
+        SetPtrTaskArg(taskId, 16, frames);
+        SetPtrTaskArg(taskId, 20, gfx);
+#else
         tFramesLo = (u32)frames;
         tFramesHi = (u32)frames >> 16;
 
         tGfxLo = (u32)gfx;
         tGfxHi = (u32)gfx >> 16;
+#endif
 
         return taskId;
     }
