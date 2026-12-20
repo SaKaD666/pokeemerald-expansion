@@ -786,8 +786,8 @@ static void Cmd_createsprite(void)
     s16 subpriority;
 
     sBattleAnimScriptPtr++;
-    template = (const struct SpriteTemplate *)(T2_READ_32(sBattleAnimScriptPtr));
-    sBattleAnimScriptPtr += 4;
+    template = (const struct SpriteTemplate *)(T2_READ_PTR(sBattleAnimScriptPtr));
+    sBattleAnimScriptPtr += sizeof(void *);
 
     argVar = sBattleAnimScriptPtr[0];
     sBattleAnimScriptPtr++;
@@ -863,8 +863,8 @@ static void Cmd_createspriteontargets_onpos(void)
     u8 battlerArgIndex;
 
     sBattleAnimScriptPtr++;
-    template = (const struct SpriteTemplate *)(T2_READ_32(sBattleAnimScriptPtr));
-    sBattleAnimScriptPtr += 4;
+    template = (const struct SpriteTemplate *)(T2_READ_PTR(sBattleAnimScriptPtr));
+    sBattleAnimScriptPtr += sizeof(void *);
 
     argVar = sBattleAnimScriptPtr[0];
     sBattleAnimScriptPtr++;
@@ -893,8 +893,8 @@ static void Cmd_createspriteontargets(void)
     u8 battlerArgIndex;
 
     sBattleAnimScriptPtr++;
-    template = (const struct SpriteTemplate *)(T2_READ_32(sBattleAnimScriptPtr));
-    sBattleAnimScriptPtr += 4;
+    template = (const struct SpriteTemplate *)(T2_READ_PTR(sBattleAnimScriptPtr));
+    sBattleAnimScriptPtr += sizeof(void *);
 
     argVar = sBattleAnimScriptPtr[0];
     sBattleAnimScriptPtr++;
@@ -924,8 +924,8 @@ static void Cmd_createvisualtask(void)
 
     sBattleAnimScriptPtr++;
 
-    taskFunc = (TaskFunc)T2_READ_32(sBattleAnimScriptPtr);
-    sBattleAnimScriptPtr += 4;
+    taskFunc = (TaskFunc)T2_READ_PTR(sBattleAnimScriptPtr);
+    sBattleAnimScriptPtr += sizeof(void *);
 
     taskPriority = sBattleAnimScriptPtr[0];
     sBattleAnimScriptPtr++;
@@ -956,8 +956,8 @@ static void Cmd_createvisualtaskontargets(void)
 
     sBattleAnimScriptPtr++;
 
-    taskFunc = (TaskFunc)T2_READ_32(sBattleAnimScriptPtr);
-    sBattleAnimScriptPtr += 4;
+    taskFunc = (TaskFunc)T2_READ_PTR(sBattleAnimScriptPtr);
+    sBattleAnimScriptPtr += sizeof(void *);
 
     taskPriority = sBattleAnimScriptPtr[0];
     sBattleAnimScriptPtr++;
@@ -2204,8 +2204,8 @@ static void Cmd_createsoundtask(void)
     s32 i;
 
     sBattleAnimScriptPtr++;
-    func = (TaskFunc)T2_READ_32(sBattleAnimScriptPtr);
-    sBattleAnimScriptPtr += 4;
+    func = (TaskFunc)T2_READ_PTR(sBattleAnimScriptPtr);
+    sBattleAnimScriptPtr += sizeof(void *);
     numArgs = sBattleAnimScriptPtr[0];
     sBattleAnimScriptPtr++;
     for (i = 0; i < numArgs; i++)
