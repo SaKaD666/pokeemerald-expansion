@@ -316,7 +316,11 @@ bool8 MEScrCmd_givepokemon(struct ScriptContext *ctx)
     struct Pokemon pokemon;
     enum Species species;
     enum Item heldItem;
+#ifdef VER_64BIT
+    uintptr_t data = ScriptReadWord(ctx) - ctx->mOffset + ctx->mScriptBase;
+#else
     u32 data = ScriptReadWord(ctx) - ctx->mOffset + ctx->mScriptBase;
+#endif
     void *pokemonPtr = (void *)data;
     void *mailPtr = (void *)(data + sizeof(struct Pokemon));
 
@@ -360,7 +364,11 @@ bool8 MEScrCmd_givepokemon(struct ScriptContext *ctx)
 bool8 MEScrCmd_addtrainer(struct ScriptContext *ctx)
 {
 #if FREE_BATTLE_TOWER_E_READER == FALSE
+#ifdef VER_64BIT
+    uintptr_t data = ScriptReadWord(ctx) - ctx->mOffset + ctx->mScriptBase;
+#else
     u32 data = ScriptReadWord(ctx) - ctx->mOffset + ctx->mScriptBase;
+#endif
     memcpy(&gSaveBlock2Ptr->frontier.ereaderTrainer, (void *)data, sizeof(gSaveBlock2Ptr->frontier.ereaderTrainer));
     ValidateEReaderTrainer();
     StringExpandPlaceholders(gStringVar4, gText_MysteryEventNewTrainer);

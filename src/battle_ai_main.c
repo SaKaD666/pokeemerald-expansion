@@ -7075,7 +7075,11 @@ void ScriptSetDynamicAiFunc(struct ScriptContext *ctx)
 {
     Script_RequestEffects(SCREFF_V1);
 
+#ifdef VER_64BIT
+    AiScoreFunc func = (AiScoreFunc)ScriptReadPointer(ctx);
+#else
     AiScoreFunc func = (AiScoreFunc)ScriptReadWord(ctx);
+#endif
     sDynamicAiFunc = func;
 }
 
@@ -7083,7 +7087,11 @@ void ScriptSetDynamicAiSwitchFunc(struct ScriptContext *ctx)
 {
     Script_RequestEffects(SCREFF_V1);
 
+#ifdef VER_64BIT
+    AiSwitchFunc func = (AiSwitchFunc)ScriptReadPointer(ctx);
+#else
     AiSwitchFunc func = (AiSwitchFunc)ScriptReadWord(ctx);
+#endif
     gDynamicAiSwitchFunc = func;
 }
 

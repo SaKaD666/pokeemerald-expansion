@@ -1226,7 +1226,11 @@ static void DebugAction_Selection_Cancel(u8 taskId)
     if (gTasks[taskId].tStep == 0)
     {
         selection->onCancel(taskId);
+#ifdef VER_64BIT
+        Free((void *)GetPtrTaskArg(taskId, STEPS_DATA_PTR_ARG));
+#else
         Free((void *)GetWordTaskArg(taskId, STEPS_DATA_PTR_ARG));
+#endif
         return;
     }
     gTasks[taskId].tStep--;
