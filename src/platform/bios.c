@@ -402,7 +402,7 @@ void RLUnCompVram(const u32 *src, void *dest)
                 if ((u32)dest & 1)
                 {
                     halfWord |= block << 8;
-                    CPUWriteHalfWord((void *)((u32)(uintptr_t)dest ^ 1), halfWord);
+                    CPUWriteHalfWord((void *)((uintptr_t)dest ^ 1), halfWord);
                 }
                 else
                     halfWord = block;
@@ -420,7 +420,7 @@ void RLUnCompVram(const u32 *src, void *dest)
                 if ((u32)dest & 1)
                 {
                     halfWord |= byte << 8;
-                    CPUWriteHalfWord((void *)((u32)(uintptr_t)dest ^ 1), halfWord);
+                    CPUWriteHalfWord((void *)((uintptr_t)dest ^ 1), halfWord);
                 }
                 else
                     halfWord = byte;
