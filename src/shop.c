@@ -428,8 +428,12 @@ static void Task_ShopMenu(u8 taskId)
 static void Task_HandleShopMenuBuy(u8 taskId)
 {
     s16 *data = gTasks[taskId].data;
+#ifdef VER_64BIT
+    SetPtrTaskArg(taskId, 16, CB2_InitBuyMenu);
+#else
     tCallbackHi = (u32)CB2_InitBuyMenu >> 16;
     tCallbackLo = (u32)CB2_InitBuyMenu;
+#endif
     gTasks[taskId].func = Task_GoToBuyOrSellMenu;
     FadeScreen(FADE_TO_BLACK, 0);
 }
@@ -437,8 +441,12 @@ static void Task_HandleShopMenuBuy(u8 taskId)
 static void Task_HandleShopMenuSell(u8 taskId)
 {
     s16 *data = gTasks[taskId].data;
+#ifdef VER_64BIT
+    SetPtrTaskArg(taskId, 16, CB2_GoToSellMenu);
+#else
     tCallbackHi = (u32)CB2_GoToSellMenu >> 16;
     tCallbackLo = (u32)CB2_GoToSellMenu;
+#endif
     gTasks[taskId].func = Task_GoToBuyOrSellMenu;
     FadeScreen(FADE_TO_BLACK, 0);
 }
@@ -467,7 +475,11 @@ static void Task_GoToBuyOrSellMenu(u8 taskId)
     if (!gPaletteFade.active)
     {
         DestroyTask(taskId);
+#ifdef VER_64BIT
+        SetMainCallback2(GetPtrTaskArg(taskId, 16));
+#else
         SetMainCallback2((MainCallback)((u16)tCallbackHi << 16 | (u16)tCallbackLo));
+#endif
     }
 }
 
