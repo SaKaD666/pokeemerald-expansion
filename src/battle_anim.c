@@ -1674,7 +1674,7 @@ static void Cmd_jumpifmoveturn(void)
     if (toCheck == gAnimMoveTurn)
         sBattleAnimScriptPtr = T2_READ_PTR(sBattleAnimScriptPtr);
     else
-        sBattleAnimScriptPtr += 4;
+        sBattleAnimScriptPtr += sizeof(void *);
 }
 
 static void Cmd_goto(void)
@@ -2258,7 +2258,7 @@ static void Cmd_jumpargeq(void)
     if (valueToCheck == gBattleAnimArgs[argId])
         sBattleAnimScriptPtr = T2_READ_PTR(sBattleAnimScriptPtr + 3);
     else
-        sBattleAnimScriptPtr += 7;
+        sBattleAnimScriptPtr += 3 + sizeof(void *);
 }
 
 static void Cmd_jumpifcontest(void)
@@ -2267,7 +2267,7 @@ static void Cmd_jumpifcontest(void)
     if (IsContest())
         sBattleAnimScriptPtr = T2_READ_PTR(sBattleAnimScriptPtr);
     else
-        sBattleAnimScriptPtr += 4;
+        sBattleAnimScriptPtr += sizeof(void *);
 }
 
 static void Cmd_splitbgprio(void)
@@ -2502,5 +2502,5 @@ static void Cmd_jumpifuseroftype(void)
     if (IS_BATTLER_OF_TYPE(gBattleAnimAttacker, *type))
         sBattleAnimScriptPtr = T2_READ_PTR(sBattleAnimScriptPtr);
     else
-        sBattleAnimScriptPtr += 4;
+        sBattleAnimScriptPtr += sizeof(void *);
 }

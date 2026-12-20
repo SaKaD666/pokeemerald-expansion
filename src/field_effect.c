@@ -851,27 +851,36 @@ u32 FieldEffectScript_ReadWord(u8 **script)
          + ((*script)[3] << 24);
 }
 
+static uintptr_t FieldEffectScript_ReadPtr(u8 **script)
+{
+#ifdef VER_64BIT
+    return *(const u64 *)(*script);
+#else
+    return (uintptr_t)FieldEffectScript_ReadWord(script);
+#endif
+}
+
 void FieldEffectScript_LoadTiles(u8 **script)
 {
-    struct SpriteSheet *sheet = (struct SpriteSheet *)FieldEffectScript_ReadWord(script);
+    struct SpriteSheet *sheet = (struct SpriteSheet *)FieldEffectScript_ReadPtr(script);
     if (GetSpriteTileStartByTag(sheet->tag) == 0xFFFF)
         LoadSpriteSheet(sheet);
-    (*script) += 4;
+    (*script) += sizeof(void *);
 }
 
 static bool32 ShouldFieldEffectBeFogBlended(u8 *script)
 {
-    u32 ptr = FieldEffectScript_ReadWord(&script);
-    if (ptr == (u32)FldEff_TallGrass)
+    uintptr_t ptr = FieldEffectScript_ReadPtr(&script);
+    if (ptr == (uintptr_t)FldEff_TallGrass)
         return FALSE;
     return TRUE;
 }
 
 void FieldEffectScript_LoadFadedPalette(u8 **script)
 {
-    struct SpritePalette *palette = (struct SpritePalette *)FieldEffectScript_ReadWord(script);
+    struct SpritePalette *palette = (struct SpritePalette *)FieldEffectScript_ReadPtr(script);
     u32 paletteSlot = LoadSpritePalette(palette);
-    (*script) += 4;
+    (*script) += sizeof(void *);
     SetPaletteColorMapType(paletteSlot + 16, T1_READ_8(*script));
     (*script)++;
     UpdateSpritePaletteWithWeather(paletteSlot, ShouldFieldEffectBeFogBlended(*script));
@@ -886,14 +895,14 @@ void FieldEffect_LoadFadedPalette(struct SpritePalette *palette, enum ColorMapTy
 
 void FieldEffectScript_LoadPalette(u8 **script)
 {
-    struct SpritePalette *palette = (struct SpritePalette *)FieldEffectScript_ReadWord(script);
+    struct SpritePalette *palette = (struct SpritePalette *)FieldEffectScript_ReadPtr(script);
     LoadSpritePalette(palette);
-    (*script) += 4;
+    (*script) += sizeof(void *);
 }
 
 void FieldEffectScript_CallNative(u8 **script, u32 *val)
 {
-    u32 (*func)(void) = (u32 (*)(void))FieldEffectScript_ReadWord(script);
+    u32 (*func)(void) = (u32 (*)(void))FieldEffectScript_ReadPtr(script);
     *val = func();
     (*script) += 4;
 }

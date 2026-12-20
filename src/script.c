@@ -233,6 +233,17 @@ u32 ScriptReadWord(struct ScriptContext *ctx)
     return (((((value3 << 8) + value2) << 8) + value1) << 8) + value0;
 }
 
+uintptr_t ScriptReadPointer(struct ScriptContext *ctx)
+{
+#ifdef VER_64BIT
+    uintptr_t value = *(const u64 *)ctx->scriptPtr;
+    ctx->scriptPtr += 8;
+    return value;
+#else
+    return (uintptr_t)ScriptReadWord(ctx);
+#endif
+}
+
 u32 ScriptPeekWord(struct ScriptContext *ctx)
 {
     u32 value0 = *(ctx->scriptPtr);
@@ -382,7 +393,7 @@ const u8 *MapHeaderGetScriptTable(u8 tag)
             mapScripts++;
             return T2_READ_PTR(mapScripts);
         }
-        mapScripts += 5;
+        mapScripts += 1 + sizeof(void *);
     }
 }
 
