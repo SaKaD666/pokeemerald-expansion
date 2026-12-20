@@ -190,3 +190,36 @@ u32 GetWordTaskArg(u8 taskId, u8 dataElem)
     else
         return 0;
 }
+
+void SetPtrTaskArg(u8 taskId, u8 dataElem, const void *value)
+{
+#ifdef VER_64BIT
+    if (dataElem < NUM_TASK_DATA - 3)
+    {
+        uintptr_t p = (uintptr_t)value;
+        gTasks[taskId].data[dataElem]     = (s16)(p & 0xFFFF);
+        gTasks[taskId].data[dataElem + 1] = (s16)((p >> 16) & 0xFFFF);
+        gTasks[taskId].data[dataElem + 2] = (s16)((p >> 32) & 0xFFFF);
+        gTasks[taskId].data[dataElem + 3] = (s16)((p >> 48) & 0xFFFF);
+    }
+#else
+    SetWordTaskArg(taskId, dataElem, (u32)(uintptr_t)value);
+#endif
+}
+
+void *GetPtrTaskArg(u8 taskId, u8 dataElem)
+{
+#ifdef VER_64BIT
+    if (dataElem < NUM_TASK_DATA - 3)
+    {
+        uintptr_t p = (uintptr_t)(u16)gTasks[taskId].data[dataElem]
+                    | ((uintptr_t)(u16)gTasks[taskId].data[dataElem + 1] << 16)
+                    | ((uintptr_t)(u16)gTasks[taskId].data[dataElem + 2] << 32)
+                    | ((uintptr_t)(u16)gTasks[taskId].data[dataElem + 3] << 48);
+        return (void *)p;
+    }
+    return NULL;
+#else
+    return (void *)(uintptr_t)GetWordTaskArg(taskId, dataElem);
+#endif
+}
