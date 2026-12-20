@@ -7091,7 +7091,7 @@ void ScriptSetDynamicAiMonChoiceFunc(struct ScriptContext *ctx)
 {
     Script_RequestEffects(SCREFF_V1);
 
-    AiMonChoiceFunc func = (AiMonChoiceFunc)ScriptReadWord(ctx);
+    AiMonChoiceFunc func = (AiMonChoiceFunc)ScriptReadPointer(ctx);
     gDynamicAiMonChoiceFunc = func;
 }
 
