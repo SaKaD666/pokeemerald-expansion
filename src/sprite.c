@@ -2189,20 +2189,32 @@ void FillSpriteRectSpriteWithSprite(u32 spriteId, u32 left, u32 top, u32 width, 
     FillSpriteRect(spriteId, left, top, width, height, SPRITE_FILL_PROVIDED_SPRITE, input);
 }
 
+#ifdef VER_64BIT
+static const u32 *sSpriteSrcPtrs[MAX_SPRITES];
+#endif
+
 static void StorePointerInSpriteData(struct Sprite *sprite, const u32 *ptr)
 {
+#ifdef VER_64BIT
+    sSpriteSrcPtrs[sprite - gSprites] = ptr;
+#else
     u16 low = ((u32)ptr) & 0xFFFF;
     u16 hi = ((u32)ptr) >> 16;
 
     sprite->data[3] = (s16)low;
     sprite->data[4] = (s16)hi;
+#endif
 }
 
 u32 *GetSrcPtrFromSprite(struct Sprite *sprite)
 {
+#ifdef VER_64BIT
+    u32 *ptr = (u32 *)sSpriteSrcPtrs[sprite - gSprites];
+#else
     u16 low = (u16)sprite->data[3];
     u16 hi = (u16)sprite->data[4];
     u32 *ptr = (u32 *)(low | (hi << 16));
+#endif
     assertf(ptr != NULL, "Sprite pointer must not be NULL");
     return ptr;
 }

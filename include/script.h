@@ -25,7 +25,11 @@ struct ScriptContext
     const u8 *stack[SCRIPT_STACK_SIZE];
     ScrCmdFunc *cmdTable;
     ScrCmdFunc *cmdTableEnd;
+#ifdef VER_64BIT
+    uintptr_t data[4];
+#else
     u32 data[4];
+#endif
 };
 
 #define ScriptReadByte(ctx) (*(ctx->scriptPtr++))

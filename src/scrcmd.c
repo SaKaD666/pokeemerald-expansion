@@ -247,7 +247,7 @@ bool8 ScrCmd_setvaddress(struct ScriptContext *ctx)
 
 bool8 ScrCmd_vgoto(struct ScriptContext *ctx)
 {
-    u32 addr = ScriptReadWord(ctx);
+    uintptr_t addr = ScriptReadPointer(ctx);
 
     Script_RequestEffects(SCREFF_V1);
 
@@ -257,7 +257,7 @@ bool8 ScrCmd_vgoto(struct ScriptContext *ctx)
 
 bool8 ScrCmd_vcall(struct ScriptContext *ctx)
 {
-    u32 addr = ScriptReadWord(ctx);
+    uintptr_t addr = ScriptReadPointer(ctx);
 
     Script_RequestEffects(SCREFF_V1);
 
@@ -268,7 +268,7 @@ bool8 ScrCmd_vcall(struct ScriptContext *ctx)
 bool8 ScrCmd_vgoto_if(struct ScriptContext *ctx)
 {
     enum ComparisonOperators condition = ScriptReadByte(ctx);
-    const u8 *ptr = (const u8 *)(ScriptReadWord(ctx) - sAddressOffset);
+    const u8 *ptr = (const u8 *)(ScriptReadPointer(ctx) - sAddressOffset);
 
     Script_RequestEffects(SCREFF_V1);
 
@@ -280,7 +280,7 @@ bool8 ScrCmd_vgoto_if(struct ScriptContext *ctx)
 bool8 ScrCmd_vcall_if(struct ScriptContext *ctx)
 {
     enum ComparisonOperators condition = ScriptReadByte(ctx);
-    const u8 *ptr = (const u8 *)(ScriptReadWord(ctx) - sAddressOffset);
+    const u8 *ptr = (const u8 *)(ScriptReadPointer(ctx) - sAddressOffset);
 
     Script_RequestEffects(SCREFF_V1);
 
@@ -379,7 +379,7 @@ bool8 ScrCmd_loadword(struct ScriptContext *ctx)
 
     Script_RequestEffects(SCREFF_V1);
 
-    ctx->data[index] = ScriptReadWord(ctx);
+    ctx->data[index] = ScriptReadPointer(ctx);
     return FALSE;
 }
 
@@ -1847,7 +1847,13 @@ bool8 ScrCmd_dynmultichoice(struct ScriptContext *ctx)
     if (maxBeforeScroll == 0xFF)
         maxBeforeScroll = DYN_MULTICHOICE_DEFAULT_MAX_BEFORE_SCROLL;
 
+#ifdef VER_64BIT
+    uintptr_t peekPtr;
+    memcpy(&peekPtr, ctx->scriptPtr, sizeof(peekPtr));
+    if ((const u8 *)peekPtr != NULL)
+#else
     if ((const u8*) ScriptPeekWord(ctx) != NULL)
+#endif
     {
         items = AllocZeroed(sizeof(struct ListMenuItem) * argc);
         for (i = 0; i < argc; ++i)
@@ -2111,7 +2117,7 @@ bool8 ScrCmd_closebraillemessage(struct ScriptContext *ctx)
 
 bool8 ScrCmd_vmessage(struct ScriptContext *ctx)
 {
-    u32 msg = ScriptReadWord(ctx);
+    uintptr_t msg = ScriptReadPointer(ctx);
 
     Script_RequestEffects(SCREFF_V1 | SCREFF_HARDWARE);
 
@@ -2257,7 +2263,7 @@ bool8 ScrCmd_bufferstring(struct ScriptContext *ctx)
 
 bool8 ScrCmd_vbuffermessage(struct ScriptContext *ctx)
 {
-    const u8 *ptr = (u8 *)(ScriptReadWord(ctx) - sAddressOffset);
+    const u8 *ptr = (u8 *)(ScriptReadPointer(ctx) - sAddressOffset);
 
     Script_RequestEffects(SCREFF_V1);
 
@@ -2268,7 +2274,7 @@ bool8 ScrCmd_vbuffermessage(struct ScriptContext *ctx)
 bool8 ScrCmd_vbufferstring(struct ScriptContext *ctx)
 {
     u8 stringVarIndex = ScriptReadByte(ctx);
-    u32 addr = ScriptReadWord(ctx);
+    uintptr_t addr = ScriptReadPointer(ctx);
 
     Script_RequestEffects(SCREFF_V1);
 
