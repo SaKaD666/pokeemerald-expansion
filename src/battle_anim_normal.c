@@ -963,7 +963,11 @@ static void AnimShakeMonOrBattlePlatforms(struct Sprite *sprite)
         break;
     }
 
+#ifdef VER_64BIT
+    sprite->sOriginalValue = *(u16 *)GetStoredSpriteData6Ptr(sprite);
+#else
     sprite->sOriginalValue = *(u16 *)(sprite->sShakePtrLo | (sprite->sShakePtrHi << 16));
+#endif
     sprite->sType = cmd->type;
     if (sprite->sType == SHAKE_MON_X || sprite->sType == SHAKE_MON_Y)
         AnimShakeMonOrBattlePlatforms_UpdateCoordOffsetEnabled();
@@ -983,13 +987,21 @@ static void AnimShakeMonOrBattlePlatforms_Step(struct Sprite *sprite)
         else
         {
             sprite->sShakeTimer = sprite->sShakeDuration;
+#ifdef VER_64BIT
+            *(u16 *)GetStoredSpriteData6Ptr(sprite) += sprite->sShakeVelocity;
+#else
             *(u16 *)(sprite->sShakePtrLo | (sprite->sShakePtrHi << 16)) += sprite->sShakeVelocity;
+#endif
             sprite->sShakeVelocity = -sprite->sShakeVelocity;
         }
     }
     else
     {
+#ifdef VER_64BIT
+        *(u16 *)GetStoredSpriteData6Ptr(sprite) = sprite->sOriginalValue;
+#else
         *(u16 *)(sprite->sShakePtrLo | (sprite->sShakePtrHi << 16)) = sprite->sOriginalValue;
+#endif
         if (sprite->sType == SHAKE_MON_X || sprite->sType == SHAKE_MON_Y)
         {
             for (enum BattlerId i = 0; i < gBattlersCount; i++)

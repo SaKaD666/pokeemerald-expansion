@@ -327,6 +327,31 @@ u8 GetAnimBattlerSpriteId(enum AnimBattler animBattler)
     }
 }
 
+#ifdef VER_64BIT
+static void (*sSpriteCallbacksData6[MAX_SPRITES])(struct Sprite *);
+
+void StoreSpriteCallbackInData6(struct Sprite *sprite, void (*callback)(struct Sprite *))
+{
+    u32 idx = sprite - gSprites;
+    if (idx < MAX_SPRITES)
+        sSpriteCallbacksData6[idx] = callback;
+}
+
+void *GetStoredSpriteData6Ptr(struct Sprite *sprite)
+{
+    u32 idx = sprite - gSprites;
+    if (idx < MAX_SPRITES)
+        return (void *)sSpriteCallbacksData6[idx];
+    return NULL;
+}
+
+void SetCallbackToStoredInData6(struct Sprite *sprite)
+{
+    u32 idx = sprite - gSprites;
+    if (idx < MAX_SPRITES)
+        sprite->callback = sSpriteCallbacksData6[idx];
+}
+#else
 void StoreSpriteCallbackInData6(struct Sprite *sprite, void (*callback)(struct Sprite *))
 {
     sprite->data[6] = (u32)(callback) & 0xffff;
@@ -338,6 +363,7 @@ void SetCallbackToStoredInData6(struct Sprite *sprite)
     u32 callback = (u16)sprite->data[6] | (sprite->data[7] << 16);
     sprite->callback = (void (*)(struct Sprite *))callback;
 }
+#endif
 
 // Sprite data for TranslateSpriteInCircle/Ellipse and related
 #define sCirclePos    data[0]

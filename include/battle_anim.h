@@ -226,6 +226,9 @@ u8 GetAnimBattlerSpriteId(enum AnimBattler wantedBattler);
 u8 GetBattleBgPaletteNum(void);
 u8 GetBattlerSpriteBGPriorityRank(enum BattlerId battler);
 void StoreSpriteCallbackInData6(struct Sprite *sprite, void (*callback)(struct Sprite *));
+#ifdef VER_64BIT
+void *GetStoredSpriteData6Ptr(struct Sprite *sprite);
+#endif
 void SetSpritePrimaryCoordsFromSecondaryCoords(struct Sprite *sprite);
 u8 GetBattlerSpriteDefault_Y(enum BattlerId battler);
 u8 GetSubstituteSpriteDefault_Y(enum BattlerId battler);
