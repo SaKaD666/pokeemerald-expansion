@@ -106,18 +106,31 @@ static u32 ChooseBoxMon_CanMonLearnMove(struct BoxPokemon *boxmon, enum Move mov
 }
 
 //super hacky way to exclude PC mons until I handle evolution for pc mon in a different PR
+#ifdef VER_64BIT
+static bool32 IsFromPC(const void *adress)
+{
+    uintptr_t pcMonStart = (uintptr_t)&gPokemonStoragePtr->boxes;
+    uintptr_t pcMonEnd = pcMonStart + sizeof(struct BoxPokemon) * TOTAL_BOXES_COUNT * IN_BOX_COUNT;
+    return (pcMonStart <= (uintptr_t)adress && (uintptr_t)adress <= pcMonEnd);
+}
+#else
 static bool32 IsFromPC(u32 adress)
 {
     u32 pcMonStart = (u32)&gPokemonStoragePtr->boxes;
     u32 pcMonEnd = pcMonStart + sizeof(struct BoxPokemon) * TOTAL_BOXES_COUNT * IN_BOX_COUNT;
     return (pcMonStart <= adress && adress <= pcMonEnd);
 }
+#endif
 static u32 ChooseBoxMon_CanEvolve(struct BoxPokemon *boxmon)
 {
     struct Pokemon *mon = Alloc(sizeof(struct Pokemon));
     u32 result;
 
+#ifdef VER_64BIT
+    if (IsFromPC(boxmon))
+#else
     if (IsFromPC((u32)boxmon))
+#endif
         return INVALID_MON;
     BoxMonToMon(boxmon, mon);
     if (GetEvolutionTargetSpecies(mon, EVO_MODE_SCRIPT_TRIGGER, gSpecialVar_0x8005, NULL, NULL, CHECK_EVO))

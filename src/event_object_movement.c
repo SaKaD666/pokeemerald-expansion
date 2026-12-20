@@ -2722,23 +2722,39 @@ void GetFollowerAction(struct ScriptContext *ctx) // Essentially a big switch fo
     {
         emotion = gFollowerConditionalMessages[multi].emotion;
         ObjectEventEmote(objEvent, emotion);
+#ifdef VER_64BIT
+        ctx->data[0] = (uintptr_t) gFollowerConditionalMessages[multi].text;
+#else
         ctx->data[0] = (u32) gFollowerConditionalMessages[multi].text;
+#endif
         // text choices are spread across array; pick a random one
         if (gFollowerConditionalMessages[multi].textSpread)
         {
             for (i = 0; i < 4; i++)
             {
+#ifdef VER_64BIT
+                if (!((const u8 *const *)gFollowerConditionalMessages[multi].text)[i])
+#else
                 if (!((u32*)gFollowerConditionalMessages[multi].text)[i])
+#endif
                     break;
             }
+#ifdef VER_64BIT
+            ctx->data[0] = i ? (uintptr_t)((const u8 *const *)gFollowerConditionalMessages[multi].text)[Random() % i] : 0;
+#else
             ctx->data[0] = i ? ((u32*)gFollowerConditionalMessages[multi].text)[Random() % i] : 0;
+#endif
         }
         ScriptCall(ctx, gFollowerConditionalMessages[multi].script ? gFollowerConditionalMessages[multi].script : gFollowerBasicMessages[emotion].script);
         return;
     }
     // otherwise, a basic or C-based message was picked
     ObjectEventEmote(objEvent, emotion);
+#ifdef VER_64BIT
+    ctx->data[0] = (uintptr_t) gFollowerBasicMessages[emotion].messages[multi].text; // Load message text
+#else
     ctx->data[0] = (u32) gFollowerBasicMessages[emotion].messages[multi].text; // Load message text
+#endif
     ScriptCall(ctx, gFollowerBasicMessages[emotion].messages[multi].script ?
                         gFollowerBasicMessages[emotion].messages[multi].script :
                         gFollowerBasicMessages[emotion].script);

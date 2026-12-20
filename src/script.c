@@ -725,8 +725,14 @@ bool32 Script_MatchesCallNative(const u8 *script, void *funcPtr, bool32 requestE
 {
     if (script[0] != SCR_OP_CALLNATIVE)
         return FALSE;
+#ifdef VER_64BIT
+    uintptr_t callnativeFunc;
+    memcpy(&callnativeFunc, script + 1, sizeof(callnativeFunc));
+    uintptr_t targetFunc = (uintptr_t)funcPtr;
+#else
     u32 callnativeFunc = (((((script[4] << 8) + script[3]) << 8) + script[2]) << 8) + script[1];
     u32 targetFunc = (u32)funcPtr;
+#endif
     if (requestEffects)
         targetFunc |= 0xA000000;
     if (callnativeFunc == targetFunc)
@@ -741,7 +747,11 @@ bool32 Script_MatchesSpecial(const u8 *script, void *funcPtr)
     typedef u16 (*SpecialFunc)(void);
     extern const SpecialFunc gSpecials[];
     SpecialFunc specialFunc = gSpecials[(script[2] << 8) + script[1]];
+#ifdef VER_64BIT
+    if ((uintptr_t)specialFunc == (uintptr_t)funcPtr)
+#else
     if ((u32)specialFunc == ((u32)funcPtr))
+#endif
         return TRUE;
     return FALSE;
 }
