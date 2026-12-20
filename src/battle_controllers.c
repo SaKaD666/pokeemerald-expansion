@@ -2896,7 +2896,7 @@ void BtlController_HandleIntroTrainerBallThrow(enum BattlerId battler, u16 tagTr
     taskId = CreateTask(Task_StartSendOutAnim, 5);
     gTasks[taskId].tBattlerId = battler;
     gTasks[taskId].tFramesToWait = framesToWait;
-    SetWordTaskArg(taskId, tControllerFunc_1, (uint32_t)(controllerCallback));
+    SetPtrTaskArg(taskId, tControllerFunc_1, controllerCallback);
 
     if (gBattleSpritesDataPtr->healthBoxesData[battler].partyStatusSummaryShown)
         gTasks[gBattlerStatusSummaryTaskId[battler]].func = Task_HidePartyStatusSummary;
@@ -2953,7 +2953,7 @@ static void Task_StartSendOutAnim(u8 taskId)
             gBattleResources->bufferA[battler][1] = gBattlerPartyIndexes[battler];
             StartSendOutAnim(battler, FALSE, FALSE, ShouldDoSlideInAnim(battler));
         }
-        gBattlerControllerFuncs[battler] = (void*)(GetWordTaskArg(taskId, tControllerFunc_1));
+        gBattlerControllerFuncs[battler] = GetPtrTaskArg(taskId, tControllerFunc_1);
         DestroyTask(taskId);
     }
 }
