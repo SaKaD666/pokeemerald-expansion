@@ -3,7 +3,13 @@
 #include "music_player.h"
 #include "gba/types.h"
 #include "gba/m4a_internal.h"
+#include <stddef.h>
 #include "platform.h"
+
+#ifdef VER_64BIT
+_Static_assert(sizeof(struct MP2KTrack) == 0x70, "Keep sound/music_player_table.inc TRACK_SIZE in sync");
+_Static_assert(sizeof(struct MP2KTrack) == sizeof(struct MusicPlayerTrack), "MP2KTrack / MusicPlayerTrack layout mismatch");
+#endif
 
 // Don't uncomment this. vvvvv
 // #define POKEMON_EXTENSIONS
@@ -395,7 +401,11 @@ void MP2KPlayerMain(void *voidPtrPlayer) {
             }
             
             if (currentTrack->status & MPT_FLG_START) {
+#ifdef VER_64BIT
+                CpuFill32(0, currentTrack, offsetof(struct MP2KTrack, cmdPtr));
+#else
                 CpuFill32(0, currentTrack, 0x40);
+#endif
                 currentTrack->status = MPT_FLG_EXIST;
                 currentTrack->bendRange = 2;
                 currentTrack->volPublic = 64;

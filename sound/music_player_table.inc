@@ -1,11 +1,19 @@
+.if VER_64BIT == 1
+	.equiv TRACK_SIZE, 0x70
+.else
 	.equiv TRACK_SIZE, 0x50
+.endif
 	.equiv NUM_TRACKS_BGM, 10
 	.equiv NUM_TRACKS_SE1, 3
 	.equiv NUM_TRACKS_SE2, 9
 	.equiv NUM_TRACKS_SE3, 1
 
 	.bss
+.if VER_64BIT == 1
+	.balign 8
+.else
 	.align 2
+.endif
 
 gMPlayTrack_BGM::
 	.space TRACK_SIZE * NUM_TRACKS_BGM
