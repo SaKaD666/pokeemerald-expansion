@@ -42,9 +42,22 @@ const u8 RomHeaderGameCode[4] = {0};
 const u8 RomHeaderSoftwareVersion = 0;
 
 // STUB: RFU/Link hôte
-struct RfuLinkStatus *gRfuLinkStatus = 0;
-struct RfuSlotStatusNI *gRfuSlotStatusNI[RFU_CHILD_MAX] = {0};
-struct RfuSlotStatusUNI *gRfuSlotStatusUNI[RFU_CHILD_MAX] = {0};
+static struct RfuLinkStatus sRfuLinkStatus = {0};
+static struct RfuSlotStatusNI sRfuSlotStatusNI[RFU_CHILD_MAX] = {0};
+static struct RfuSlotStatusUNI sRfuSlotStatusUNI[RFU_CHILD_MAX] = {0};
+struct RfuLinkStatus *gRfuLinkStatus = &sRfuLinkStatus;
+struct RfuSlotStatusNI *gRfuSlotStatusNI[RFU_CHILD_MAX] = {
+    &sRfuSlotStatusNI[0],
+    &sRfuSlotStatusNI[1],
+    &sRfuSlotStatusNI[2],
+    &sRfuSlotStatusNI[3],
+};
+struct RfuSlotStatusUNI *gRfuSlotStatusUNI[RFU_CHILD_MAX] = {
+    &sRfuSlotStatusUNI[0],
+    &sRfuSlotStatusUNI[1],
+    &sRfuSlotStatusUNI[2],
+    &sRfuSlotStatusUNI[3],
+};
 struct linkManagerTag lman = {0};
 void rfu_clearAllSlot(void) {}
 u16 rfu_clearSlot(u8 conn, u8 slot) { return 0; }
