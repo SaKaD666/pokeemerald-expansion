@@ -954,6 +954,10 @@ void BeginAnim(struct Sprite *sprite)
     sprite->animCmdIndex = 0;
     sprite->animEnded = FALSE;
     sprite->animLoopCounter = 0;
+#ifdef PORTABLE
+    if (sprite->anims == NULL || sprite->anims[sprite->animNum] == NULL)
+        return;
+#endif
     imageValue = sprite->anims[sprite->animNum][sprite->animCmdIndex].frame.imageValue;
 
     if (imageValue != -1)
@@ -989,6 +993,10 @@ void BeginAnim(struct Sprite *sprite)
 
 void ContinueAnim(struct Sprite *sprite)
 {
+#ifdef PORTABLE
+    if (sprite->anims == NULL || sprite->anims[sprite->animNum] == NULL)
+        return;
+#endif
     if (sprite->animDelayCounter)
     {
         u8 hFlip;
@@ -1466,6 +1474,13 @@ void SetSpriteSheetFrameTileNum(struct Sprite *sprite)
 {
     if (sprite->usingSheet)
     {
+#ifdef PORTABLE
+        if (sprite->anims == NULL || sprite->anims[sprite->animNum] == NULL)
+        {
+            sprite->oam.tileNum = sprite->sheetTileStart;
+            return;
+        }
+#endif
         s16 tileOffset = sprite->anims[sprite->animNum][sprite->animCmdIndex].frame.imageValue;
         if (OW_GFX_COMPRESS == OGC_SMALL && sprite->sheetSpan)
             tileOffset = (tileOffset + 1) << sprite->sheetSpan;
