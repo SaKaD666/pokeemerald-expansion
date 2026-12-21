@@ -237,7 +237,7 @@ string generate_map_connections_text(Json map_data) {
     }
 
     text << "\n" << mapName << "_MapConnections:\n"
-         << "\tptrvalue " << map_data["connections"].array_items().size() << "\n"
+         << "\t.4byte " << map_data["connections"].array_items().size() << "\n"
          << "\tspace64 4\n"
          << "\tptrvalue " << mapName << "_MapConnectionsList\n\n";
 
@@ -814,8 +814,8 @@ string generate_layout_headers_text(Json layouts_data) {
              << "\t.incbin \"" << json_to_string(layout, "blockdata_filepath") << "\"\n\n"
              << "\t.align 2\n"
              << layoutName << "::\n"
-             << "\tptrvalue " << json_to_string(layout, "width") << "\n"
-             << "\tptrvalue " << json_to_string(layout, "height") << "\n"
+             << "\t.4byte " << json_to_string(layout, "width") << "\n"
+             << "\t.4byte " << json_to_string(layout, "height") << "\n"
              << "\tptrvalue " << border_label << "\n"
              << "\tptrvalue " << blockdata_label << "\n"
              << "\tptrvalue " << json_to_string(layout, "primary_tileset") << "\n"

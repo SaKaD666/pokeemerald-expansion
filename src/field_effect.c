@@ -904,7 +904,7 @@ void FieldEffectScript_CallNative(u8 **script, u32 *val)
 {
     u32 (*func)(void) = (u32 (*)(void))FieldEffectScript_ReadPtr(script);
     *val = func();
-    (*script) += 4;
+    (*script) += sizeof(void *);
 }
 
 void FieldEffectFreeGraphicsResources(struct Sprite *sprite)

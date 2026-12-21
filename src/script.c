@@ -434,7 +434,7 @@ const u8 *MapHeaderCheckScriptTable(u8 tag)
                 return mapScript;
         }
 
-        ptr += 4;
+        ptr += sizeof(void *);
     }
 }
 
