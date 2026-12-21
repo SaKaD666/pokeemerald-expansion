@@ -6,7 +6,11 @@
 #include <string.h>
 #include <stdbool.h>
 
+#ifdef VER_64BIT
+#define FLASH_SAVE_PATH "pokeemerald64.sav"
+#else
 #define FLASH_SAVE_PATH "pokeemerald.sav"
+#endif
 
 u8 sFlashBuffer[131072] __attribute__((aligned(4)));
 
