@@ -15,12 +15,20 @@
 	.endm
 
 	.macro voice_group label:req, starting_note
-	.align 2
+	.if VER_64BIT == 1
+		.balign 8
+	.else
+		.align 2
+	.endif
 	.ifb \starting_note
 		.global voicegroup_\label
 		voicegroup_\label:
 	.else
-		.set voicegroup_\label, . - \starting_note * 0xC
+		.if VER_64BIT == 1
+			.set voicegroup_\label, . - \starting_note * 0x18
+		.else
+			.set voicegroup_\label, . - \starting_note * 0xC
+		.endif
 	.endif
 	.endm
 
