@@ -47,13 +47,15 @@
 	.byte 0
 	.endif
 	.byte \sweep
+	space64 4
 	.byte (\duty_cycle & 0x3)
 	.byte 0, 0, 0
+	space64 4
 	.byte (\attack  & 0x7)
 	.byte (\decay   & 0x7)
 	.byte (\sustain & 0xF)
 	.byte (\release & 0x7)
-	space64 12
+	space64 4
 	.endm
 
 	.macro voice_square_2 base_midi_key:req, pan:req, duty_cycle:req, attack:req, decay:req, sustain:req, release:req
@@ -73,13 +75,15 @@
 	.byte 0
 	.endif
 	.byte 0
+	space64 4
 	.byte (\duty_cycle & 0x3)
 	.byte 0, 0, 0
+	space64 4
 	.byte (\attack  & 0x7)
 	.byte (\decay   & 0x7)
 	.byte (\sustain & 0xF)
 	.byte (\release & 0x7)
-	space64 12
+	space64 4
 	.endm
 
 	.macro voice_programmable_wave base_midi_key:req, pan:req, wave_samples_pointer:req, attack:req, decay:req, sustain:req, release:req
@@ -125,13 +129,15 @@
 	.byte 0
 	.endif
 	.byte 0
+	space64 4
 	.byte (\period & 0x1)
 	.byte 0, 0, 0
+	space64 4
 	.byte (\attack  & 0x7)
 	.byte (\decay   & 0x7)
 	.byte (\sustain & 0xF)
 	.byte (\release & 0x7)
-	space64 12
+	space64 4
 	.endm
 
 	.macro voice_keysplit voice_group_pointer:req, keysplit_table_pointer:req
