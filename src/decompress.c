@@ -691,21 +691,36 @@ static void DecodeSymtANS(const u32 *data, const u32 *pFreqs, u16 *resultVec, u3
 //  from the y and k values for the current state and add the value read from the next k bits in the bitstream
 ARM_FUNC __attribute__((flatten, noinline, no_reorder)) __attribute__((optimize("-O3"))) u32 DecodeSymDeltatANSLoop(const u32 *data, u32 *ykTable, u16 *resultVec, u16 *resultVecEnd)
 {
-    u32 currBits = *data++;
-    u32 currSymbol = 0;
-    u32 bitIndex = sBitIndex;
-    u32 * resultVec_32 = (u32*)(resultVec); // Since we're doing 2 symbols at one time we store as word which is faster than storing two halfwords.
-
 #ifdef PORTABLE
+    u32 currBits;
+    u32 currSymbol = 0;
+    u32 bitIndex;
+
+    if (resultVec >= resultVecEnd)
+        return 0;
+
+    if (sBitIndex == 0)
+    {
+        currBits = 0;
+        bitIndex = 32;
+    }
+    else
+    {
+        currBits = *data++;
+        bitIndex = sBitIndex;
+    }
+
     do
     {
         u32 symbol = 0;
-        for (u32 nibble = 0; nibble < 8; nibble++)
+        for (u32 nibble = 0; nibble < 4; nibble++)
         {
             u32 ykVals = ykTable[sCurrState];
-            u32 currK = TABLE_READ_K(ykVals);
             currSymbol = (currSymbol + TABLE_READ_SYMBOL(ykVals)) & 0xf;
             symbol |= currSymbol << (nibble * 4);
+            if (nibble == 3 && resultVec == resultVecEnd - 1)
+                break;
+            u32 currK = TABLE_READ_K(ykVals);
             sCurrState = TABLE_READ_Y(ykVals);
             if (currK != 0)
             {
@@ -724,8 +739,8 @@ ARM_FUNC __attribute__((flatten, noinline, no_reorder)) __attribute__((optimize(
                 }
             }
         }
-        *resultVec_32++ = symbol;
-    } while (resultVec_32 < (u32 *) resultVecEnd);
+        *resultVec++ = symbol;
+    } while (resultVec < resultVecEnd);
 
     if (bitIndex == 32)
     {
@@ -739,6 +754,11 @@ ARM_FUNC __attribute__((flatten, noinline, no_reorder)) __attribute__((optimize(
     }
     return currSymbol;
 #else
+    u32 currBits = *data++;
+    u32 currSymbol = 0;
+    u32 bitIndex = sBitIndex;
+    u32 * resultVec_32 = (u32*)(resultVec); // Since we're doing 2 symbols at one time we store as word which is faster than storing two halfwords.
+
     do
     {
         u32 symbol = 0;
@@ -889,24 +909,7 @@ static void DecodeSymDeltatANS(const u32 *data, const u32 *pFreqs, u16 *resultVe
 {
 #ifdef PORTABLE
     BuildDecompressionTable(pFreqs, sWorkingYkTable);
-    u32 remainingCount = count % 2;
-    u32 currSymbol = DecodeSymDeltatANSLoop(data, sWorkingYkTable, resultVec, &resultVec[count - remainingCount]);
-    if (remainingCount)
-    {
-        u32 currK;
-        u32 *ykTable = sWorkingYkTable;
-        u32 ykVals = ykTable[sCurrState];
-        currK = TABLE_READ_K(ykVals);
-        sCurrState = TABLE_READ_Y(ykVals);
-        sCurrState += (currSymbol >> sBitIndex) & TABLE_READ_MASK(ykVals);
-        sBitIndex += currK;
-        if (sBitIndex >= 32)
-        {
-            currSymbol = *sDataPtr;
-            sBitIndex -= 32;
-        }
-        resultVec[count - remainingCount] = currSymbol;
-    }
+    DecodeSymDeltatANSLoop(data, sWorkingYkTable, resultVec, &resultVec[count]);
 #else
     BuildDecompressionTable(pFreqs, sWorkingYkTable);
 
