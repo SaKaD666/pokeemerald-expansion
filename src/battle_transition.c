@@ -1024,6 +1024,7 @@ bool8 IsBattleTransitionDone(void)
         DestroyTask(taskId);
 #ifdef PORTABLE
         SetHBlankCallback(NULL); //prevents use after free crash in HBlankCB_Phase2_Mugshots
+        SetVBlankCallback(NULL); //prevents null dereference in VBlankCB_* after sTransitionData is freed
 #endif
         FREE_AND_SET_NULL(sTransitionData);
         return TRUE;
