@@ -1982,7 +1982,11 @@ static void EnterPokeStorage(u8 boxOption)
 {
     ResetTasks();
     sCurrentBoxOption = boxOption;
+#ifdef PORTABLE
+    sStorage = AllocZeroed(sizeof(*sStorage));
+#else
     sStorage = Alloc(sizeof(*sStorage));
+#endif
     if (sStorage == NULL)
     {
         if (boxOption == OPTION_SELECT_MON)
@@ -2005,7 +2009,11 @@ static void EnterPokeStorage(u8 boxOption)
 static void CB2_ReturnToPokeStorage(void)
 {
     ResetTasks();
+#ifdef PORTABLE
+    sStorage = AllocZeroed(sizeof(*sStorage));
+#else
     sStorage = Alloc(sizeof(*sStorage));
+#endif
     if (sStorage == NULL)
     {
         if (sStorage->boxOption == OPTION_SELECT_MON)
@@ -3977,7 +3985,12 @@ static void CreateDisplayMonSprite(void)
     u8 palSlot;
     u8 spriteId;
     struct SpriteSheet sheet = {sStorage->tileBuffer, MON_PIC_SIZE, GFXTAG_DISPLAY_MON};
+#ifdef PORTABLE
+    static const u16 ALIGNED(4) sEmptyDisplayMonPalette[PLTT_SIZE_4BPP / sizeof(u16)] = {0};
+    struct SpritePalette palette = {sStorage->displayMonPalette ? sStorage->displayMonPalette : sEmptyDisplayMonPalette, PALTAG_DISPLAY_MON};
+#else
     struct SpritePalette palette = {sStorage->displayMonPalette, PALTAG_DISPLAY_MON};
+#endif
     struct SpriteTemplate template = sSpriteTemplate_DisplayMon;
 
     for (i = 0; i < MON_PIC_SIZE; i++)
@@ -4020,7 +4033,12 @@ static void LoadDisplayMonGfx(enum Species species, u32 pid, bool32 isEgg)
     {
         LoadSpecialPokePicIsEgg(sStorage->tileBuffer, species, pid, TRUE, isEgg);
         CpuCopy32(sStorage->tileBuffer, sStorage->displayMonTilePtr, MON_PIC_SIZE);
+#ifdef PORTABLE
+        if (sStorage->displayMonPalette != NULL)
+            LoadPalette(sStorage->displayMonPalette, sStorage->displayMonPalOffset, PLTT_SIZE_4BPP);
+#else
         LoadPalette(sStorage->displayMonPalette, sStorage->displayMonPalOffset, PLTT_SIZE_4BPP);
+#endif
         sStorage->displayMonSprite->invisible = FALSE;
     }
     else
