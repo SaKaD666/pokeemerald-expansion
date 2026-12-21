@@ -129,9 +129,12 @@ bool8 IsLeapYear(u32 year)
     return (year % 4 == 0) && ((year % 100 != 0) || (year % 400 == 0));
 }
 
-bool8 IsBetweenHours(s32 h, s32 a, s32 b)
+bool8 IsBetweenHours(s32 hours, s32 begin, s32 end)
 {
-    return h >= a && h <= b;
+    if (end < begin)
+        return hours >= begin || hours < end;
+    else
+        return hours >= begin && hours < end;
 }
 
 enum TimeOfDay GetTimeOfDay(void)
