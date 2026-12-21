@@ -3477,7 +3477,11 @@ static void Task_SearchForChildOrParent(u8 taskId)
     {
         isParent = Rfu_GetCompatiblePlayerData(&rfu.data, rfu.name, i);
 
+#ifdef VER_64BIT
+        if (!IsPartnerActivityAcceptable(rfu.data.activity, gTasks[taskId].data[8]))
+#else
         if (!IsPartnerActivityAcceptable(rfu.data.activity, gTasks[taskId].data[4]))
+#endif
             rfu = sUnionRoomPlayer_DummyRfu;
         if (rfu.data.compatibility.language == LANGUAGE_JAPANESE)
             rfu = sUnionRoomPlayer_DummyRfu;
@@ -3506,7 +3510,11 @@ static u8 CreateTask_SearchForChildOrParent(struct RfuIncomingPlayerList *parent
     struct RfuIncomingPlayerList **data = (void *)gTasks[taskId].data;
     data[0] = parentList;
     data[1] = childList;
+#ifdef VER_64BIT
+    gTasks[taskId].data[8] = linkGroup;
+#else
     gTasks[taskId].data[4] = linkGroup;
+#endif
     return taskId;
 }
 
@@ -3518,7 +3526,11 @@ static void Task_ListenForCompatiblePartners(u8 taskId)
     for (i = 0; i < RFU_CHILD_MAX; i++)
     {
         Rfu_GetCompatiblePlayerData(&list[0]->players[i].rfu.data, list[0]->players[i].rfu.name, i);
+#ifdef VER_64BIT
+        if (!IsPartnerActivityAcceptable(list[0]->players[i].rfu.data.activity, gTasks[taskId].data[4]))
+#else
         if (!IsPartnerActivityAcceptable(list[0]->players[i].rfu.data.activity, gTasks[taskId].data[2]))
+#endif
         {
             list[0]->players[i].rfu = sUnionRoomPlayer_DummyRfu;
         }
@@ -3561,7 +3573,11 @@ static void Task_ListenForWonderDistributor(u8 taskId)
     for (i = 0; i < RFU_CHILD_MAX; i++)
     {
         if (Rfu_GetWonderDistributorPlayerData(&list[0]->players[i].rfu.data, list[0]->players[i].rfu.name, i))
+#ifdef VER_64BIT
+            HasWonderCardOrNewsByLinkGroup(&list[0]->players[i].rfu.data, gTasks[taskId].data[4]);
+#else
             HasWonderCardOrNewsByLinkGroup(&list[0]->players[i].rfu.data, gTasks[taskId].data[2]);
+#endif
 
         list[0]->players[i].active = ArePlayersDifferent(&list[0]->players[i].rfu, &sUnionRoomPlayer_DummyRfu);
     }
@@ -3572,7 +3588,11 @@ static u8 CreateTask_ListenForCompatiblePartners(struct RfuIncomingPlayerList *l
     u8 taskId = CreateTask(Task_ListenForCompatiblePartners, 0);
     struct RfuIncomingPlayerList **oldList = (void *) gTasks[taskId].data;
     oldList[0] = list;
+#ifdef VER_64BIT
+    gTasks[taskId].data[4] = linkGroup;
+#else
     gTasks[taskId].data[2] = linkGroup;
+#endif
     return taskId;
 }
 
@@ -3581,7 +3601,11 @@ static u8 CreateTask_ListenForWonderDistributor(struct RfuIncomingPlayerList *li
     u8 taskId = CreateTask(Task_ListenForWonderDistributor, 0);
     struct RfuIncomingPlayerList **oldList = (void *) gTasks[taskId].data;
     oldList[0] = list;
+#ifdef VER_64BIT
+    gTasks[taskId].data[4] = linkGroup;
+#else
     gTasks[taskId].data[2] = linkGroup;
+#endif
     return taskId;
 }
 
