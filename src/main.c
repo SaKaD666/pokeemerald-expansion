@@ -437,6 +437,7 @@ static void WaitForVBlank(void)
 {
     gMain.intrCheck &= ~INTR_FLAG_VBLANK;
 
+#ifndef PORTABLE
     if (gWirelessCommType != 0)
     {
         // Desynchronization may occur if wireless adapter is connected
@@ -445,6 +446,7 @@ static void WaitForVBlank(void)
             ;
     }
     else
+#endif
     {
         VBlankIntrWait();
     }
