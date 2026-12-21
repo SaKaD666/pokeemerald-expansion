@@ -1500,6 +1500,10 @@ void CB2_OpenPokedex(void)
 static void CB2_Pokedex(void)
 {
     RunTasks();
+#ifdef PORTABLE
+    if (sPokedexView == NULL)
+        return;
+#endif
     AnimateSprites();
     BuildOamBuffer();
     UpdatePaletteFade();
@@ -4492,6 +4496,11 @@ s8 GetSetPokedexFlag(enum NationalDexOrder nationalDexNo, u8 caseID)
 {
     u32 index, bit, mask;
     s8 retVal = 0;
+
+#ifdef PORTABLE
+    if (nationalDexNo == NATIONAL_DEX_NONE || nationalDexNo > NATIONAL_DEX_COUNT)
+        return 0;
+#endif
 
     nationalDexNo--;
     index = nationalDexNo / 8;
