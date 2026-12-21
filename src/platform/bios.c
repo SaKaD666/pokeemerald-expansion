@@ -79,11 +79,20 @@ void RlFastUncompUnsafe(const u8 *src, u32 frame, u8 *dst)
         {
             u32 copyHalfwords = (block >> 9) + 1;
             u32 count = copyHalfwords * 2;
+            u32 zeroHalfwords = (block >> 1) & 0xFF;
             if (dst + count > dstEnd)
                 count = dstEnd - dst;
             memcpy(dst, frameData, count);
             frameData += copyHalfwords * 2;
             dst += count;
+            if (zeroHalfwords != 0 && dst < dstEnd)
+            {
+                u32 zCount = zeroHalfwords * 2;
+                if (dst + zCount > dstEnd)
+                    zCount = dstEnd - dst;
+                memset(dst, 0, zCount);
+                dst += zCount;
+            }
         }
     }
 }

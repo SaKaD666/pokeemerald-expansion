@@ -103,7 +103,17 @@ static void CB2_SkipToNewGame(void)
 static void LoadQuickstartSpritsheetAndPal(void)
 {
     LoadCompressedSpriteSheet(&sSpriteSheet_QuickstartHud);
+#ifdef PORTABLE
+    {
+        u16 paddedPal[16] = {0};
+        struct SpritePalette pal = sSpritePalette_QuickstartHud;
+        memcpy(paddedPal, gQuickstartHudPal, sizeof(gQuickstartHudPal));
+        pal.data = paddedPal;
+        LoadSpritePalette(&pal);
+    }
+#else
     LoadSpritePalette(&sSpritePalette_QuickstartHud);
+#endif
 }
 
 void CreateQuickstartHud(void)

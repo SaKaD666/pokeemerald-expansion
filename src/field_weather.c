@@ -542,7 +542,11 @@ static void ApplyColorMap(u8 startPalIndex, u8 numPalettes, s8 colorMapIndex)
         if (MapHasNaturalLight(gMapHeader.mapType))
         {
             // Time-blend
+#ifdef PORTABLE
+            u32 palettes = (startPalIndex >= 32) ? 0u : (u32)(((1ULL << (numPalettes > 32 ? 32 : numPalettes)) - 1ULL) << startPalIndex);
+#else
             u32 palettes = ((1 << numPalettes) - 1) << startPalIndex;
+#endif
             UpdateAltBgPalettes(palettes & PALETTES_BG);
             UpdatePalettesWithTime(palettes);
         }

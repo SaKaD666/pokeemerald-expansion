@@ -6325,6 +6325,10 @@ bool32 SpeciesHasGenderDifferences(enum Species species)
 
 static struct PartyState *GetBattlerPartyStateByPokemon(struct Pokemon *partyMon, enum BattleTrainer trainer)
 {
+#ifdef PORTABLE
+    if (gBattleStruct == NULL)
+        return NULL;
+#endif
     struct Pokemon *party = GetTrainerParty(trainer);
 
     for (enum PartySlot i = 0; i < PARTY_SIZE; i++)

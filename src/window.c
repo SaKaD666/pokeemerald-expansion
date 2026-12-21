@@ -360,6 +360,10 @@ void CopyWindowRectToVram(u32 windowId, u32 mode, u32 x, u32 y, u32 w, u32 h)
 
 void PutWindowTilemap(u32 windowId)
 {
+#ifdef PORTABLE
+    if (windowId >= WINDOWS_MAX)
+        return;
+#endif
     struct Window windowLocal = gWindows[windowId];
 
     WriteSequenceToBgTilemapBuffer(

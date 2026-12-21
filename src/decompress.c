@@ -600,8 +600,30 @@ ARM_FUNC __attribute__((flatten, noinline, no_reorder)) __attribute__((optimize(
         {
             u32 ykVals = ykTable[sCurrState];
             symbol |= TABLE_READ_SYMBOL(ykVals) << (currNibble*4);
+#ifdef PORTABLE
+            if (currNibble == 3 && resultVec == resultVecEnd - 1)
+                break;
+#endif
             u32 currK = TABLE_READ_K(ykVals);
             sCurrState = TABLE_READ_Y(ykVals);
+#ifdef PORTABLE
+            if (currK != 0)
+            {
+                if (bitIndex == 32)
+                {
+                    currBits = *data++;
+                    bitIndex = 0;
+                }
+                sCurrState += (currBits >> bitIndex) & TABLE_READ_MASK(ykVals);
+                bitIndex += currK;
+                if (bitIndex > 32)
+                {
+                    currBits = *data++;
+                    bitIndex -= 32;
+                    sCurrState += (currBits & ((1u << bitIndex) - 1)) << (currK - bitIndex);
+                }
+            }
+#else
             sCurrState += (currBits >> bitIndex) & TABLE_READ_MASK(ykVals);
             bitIndex += currK;
             if (bitIndex >= 32)
@@ -613,12 +635,26 @@ ARM_FUNC __attribute__((flatten, noinline, no_reorder)) __attribute__((optimize(
                     sCurrState += (currBits & ((1u << bitIndex) - 1)) << (currK - bitIndex);
                 }
             }
+#endif
         }
         *resultVec++ = symbol;
     } while (resultVec < resultVecEnd);
 
+#ifdef PORTABLE
+    if (bitIndex == 32)
+    {
+        sBitIndex = 0;
+        sDataPtr = data;
+    }
+    else
+    {
+        sBitIndex = bitIndex;
+        sDataPtr = data - 1;
+    }
+#else
     sBitIndex = bitIndex;
     sDataPtr = data - 1;
+#endif
 }
 
 ARM_FUNC __attribute__((no_reorder)) static void SwitchToArmCallDecodeSymtANS(const u32 *data, u32 *ykTable, u16 *resultVec, u16 *resultVecEnd, void (*decodeFunction)(const u32 *data, u32 *ykTable, u16 *resultVec, u16 *resultVecEnd))
@@ -660,6 +696,49 @@ ARM_FUNC __attribute__((flatten, noinline, no_reorder)) __attribute__((optimize(
     u32 bitIndex = sBitIndex;
     u32 * resultVec_32 = (u32*)(resultVec); // Since we're doing 2 symbols at one time we store as word which is faster than storing two halfwords.
 
+#ifdef PORTABLE
+    do
+    {
+        u32 symbol = 0;
+        for (u32 nibble = 0; nibble < 8; nibble++)
+        {
+            u32 ykVals = ykTable[sCurrState];
+            u32 currK = TABLE_READ_K(ykVals);
+            currSymbol = (currSymbol + TABLE_READ_SYMBOL(ykVals)) & 0xf;
+            symbol |= currSymbol << (nibble * 4);
+            sCurrState = TABLE_READ_Y(ykVals);
+            if (currK != 0)
+            {
+                if (bitIndex == 32)
+                {
+                    currBits = *data++;
+                    bitIndex = 0;
+                }
+                sCurrState += (currBits >> bitIndex) & TABLE_READ_MASK(ykVals);
+                bitIndex += currK;
+                if (bitIndex > 32)
+                {
+                    currBits = *data++;
+                    bitIndex -= 32;
+                    sCurrState += (currBits & ((1u << bitIndex) - 1)) << (currK - bitIndex);
+                }
+            }
+        }
+        *resultVec_32++ = symbol;
+    } while (resultVec_32 < (u32 *) resultVecEnd);
+
+    if (bitIndex == 32)
+    {
+        sBitIndex = 0;
+        sDataPtr = data;
+    }
+    else
+    {
+        sBitIndex = bitIndex;
+        sDataPtr = data - 1;
+    }
+    return currSymbol;
+#else
     do
     {
         u32 symbol = 0;
@@ -797,6 +876,7 @@ ARM_FUNC __attribute__((flatten, noinline, no_reorder)) __attribute__((optimize(
     sBitIndex = bitIndex;
     sDataPtr = data - 1;
     return currSymbol;
+#endif
 }
 
 //  Dark Egg magic

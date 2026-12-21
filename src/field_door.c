@@ -1071,11 +1071,18 @@ static void BuildDoorTiles(u16 *tiles, u16 tileNum, const u8 *paletteNums)
     }
 
     // The remaining layers are left as tile 0 (with the same palette)
+#ifdef PORTABLE
+    for (; i < 8; i++)
+    {
+        tiles[i] = tiles[i - 4] & 0xF000;
+    }
+#else
     for (; i < 8; i++)
     {
         tile = *(paletteNums++) << 12;
         tiles[i] = tile;
     }
+#endif
 }
 
 static void DrawCurrentDoorAnimFrame(const struct DoorGraphics *gfx, u32 x, u32 y, const u8 *paletteNums)

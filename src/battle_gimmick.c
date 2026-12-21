@@ -264,11 +264,27 @@ static void SpriteCb_GimmickTrigger(struct Sprite *sprite)
 // oam.affineParam holds healthboxRight spriteId
 #define hMain_Battler               data[6]
 
+#ifdef PORTABLE
+static void LoadPaddedIndicatorPalette(const u16 *src, size_t srcSize, u16 tag)
+{
+    ALIGNED(4) u16 paddedPal[16] = {0};
+    struct SpritePalette pal = { paddedPal, tag };
+    memcpy(paddedPal, src, srcSize < sizeof(paddedPal) ? srcSize : sizeof(paddedPal));
+    LoadSpritePalette(&pal);
+}
+#endif
+
 void LoadIndicatorSpritesGfx(void)
 {
+#ifdef PORTABLE
+    LoadPaddedIndicatorPalette(sMiscIndicatorPal, sizeof(sMiscIndicatorPal), TAG_MISC_INDICATOR_PAL);
+    LoadPaddedIndicatorPalette(sMegaIndicatorPal, sizeof(sMegaIndicatorPal), TAG_MEGA_INDICATOR_PAL);
+    LoadPaddedIndicatorPalette(sTeraIndicatorPal, sizeof(sTeraIndicatorPal), TAG_TERA_INDICATOR_PAL);
+#else
     LoadSpritePalette(&sSpritePalette_MiscIndicator);
     LoadSpritePalette(&sSpritePalette_MegaIndicator);
     LoadSpritePalette(&sSpritePalette_TeraIndicator);
+#endif
 }
 
 static void SpriteCb_GimmickIndicator(struct Sprite *sprite)

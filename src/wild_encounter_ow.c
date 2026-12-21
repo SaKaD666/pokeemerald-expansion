@@ -1102,7 +1102,14 @@ u32 TryAndDespawnOldestGeneratedOWE_ToFreeObject(void)
 
 void DespawnOWEOnBattleStart(void)
 {
+#ifdef PORTABLE
+    u8 objEventId = GetObjectEventIdByLocalId(gSpecialVar_LastTalked);
+    if (objEventId >= OBJECT_EVENTS_COUNT)
+        return;
+    struct ObjectEvent *owe = &gObjectEvents[objEventId];
+#else
     struct ObjectEvent *owe = &gObjectEvents[GetObjectEventIdByLocalId(gSpecialVar_LastTalked)];
+#endif
     if (!IsOverworldWildEncounter(owe, OWE_ANY))
         return;
 
