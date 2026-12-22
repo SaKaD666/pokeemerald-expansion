@@ -510,11 +510,13 @@ LOOP_STORE:
     sDataPtr = data - 1;
 }
 
+#ifndef PORTABLE
 //  Dark Egg magic
 ARM_FUNC __attribute__((no_reorder)) static void SwitchToArmCallLOtANS(const u32 *data, u32 *ykTable, void *resultVec, void *resultVecEnd, void (*decodeFunction)(const u32 *data, u32 *ykTable, void *resultVec, void *resultVecEnd))
 {
     decodeFunction(data, ykTable, resultVec, resultVecEnd);
 }
+#endif
 
 //  Function that decodes tANS encoded LO data, resulting data is u8 values
 static void DecodeLOtANS(const u32 *data, const u32 *pFreqs, u8 *resultVec, u32 count)
@@ -657,10 +659,12 @@ ARM_FUNC __attribute__((flatten, noinline, no_reorder)) __attribute__((optimize(
 #endif
 }
 
+#ifndef PORTABLE
 ARM_FUNC __attribute__((no_reorder)) static void SwitchToArmCallDecodeSymtANS(const u32 *data, u32 *ykTable, u16 *resultVec, u16 *resultVecEnd, void (*decodeFunction)(const u32 *data, u32 *ykTable, u16 *resultVec, u16 *resultVecEnd))
 {
     decodeFunction(data, ykTable, resultVec, resultVecEnd);
 }
+#endif
 
 static void DecodeSymtANS(const u32 *data, const u32 *pFreqs, u16 *resultVec, u32 count)
 {
@@ -899,11 +903,13 @@ ARM_FUNC __attribute__((flatten, noinline, no_reorder)) __attribute__((optimize(
 #endif
 }
 
+#ifndef PORTABLE
 //  Dark Egg magic
 ARM_FUNC __attribute__((no_reorder)) static u32 SwitchToArmCallSymDeltaANS(const u32 *data, u32 *ykTable, u16 *resultVec, u16 *resultVecEnd, u32 (*decodeFunction)(const u32 *data, u32 *ykTable, u16 *resultVec, u16 *resultVecEnd))
 {
     return decodeFunction(data, ykTable, resultVec, resultVecEnd);
 }
+#endif
 
 static void DecodeSymDeltatANS(const u32 *data, const u32 *pFreqs, u16 *resultVec, u32 count)
 {
@@ -1064,11 +1070,13 @@ ARM_FUNC __attribute__((flatten, noinline, no_reorder)) __attribute__((optimize(
     } while (loVec < loVecEnd);
 }
 
+#ifndef PORTABLE
 //  Dark Egg magic
 ARM_FUNC __attribute__((no_reorder)) static void SwitchToArmCallDecodeInstructions(u32 headerLoSize, const u8 *loVec, const u16 *symVec, void *dest, void (*decodeFunction)(u32 headerLoSize, const u8 *loVec, const u16 *symVec, void *dest))
 {
     decodeFunction(headerLoSize, loVec, symVec, dest);
 }
+#endif
 
 //  Dark Egg magic
 static void DecodeInstructionsIwram(u32 headerLoSize, const u8 *loVec, const u16 *symVec, void *dest)
@@ -1216,10 +1224,12 @@ ARM_FUNC __attribute__((flatten, noinline, no_reorder)) __attribute__((optimize(
     }
 }
 
+#ifndef PORTABLE
 ARM_FUNC __attribute__((no_reorder)) static void SwitchToArmCallDecodeTileNumbers(u16 *tileNumbers, u32 arraySize, void (*decodeFunction)(u16 *tileNumbers, u32 arraySize))
 {
     decodeFunction(tileNumbers, arraySize);
 }
+#endif
 
 static void SmolDecompressTilemap(const struct SmolTilemapHeader *header, const u32 *data, u16 *dest)
 {
@@ -1535,10 +1545,12 @@ bool8 LoadCompressedSpriteSheetUsingHeap(const struct CompressedSpriteSheet *src
 extern const u32 LZ77UnCompWRAMOptimized[];
 extern const u32 LZ77UnCompWRAMOptimized_end[];
 
+#ifndef PORTABLE
 ARM_FUNC static void SwitchToArmCallFastLZ77(const u32 *src, void *dest, void (*funcPtr)(const u32 *src, void *dest))
 {
     funcPtr(src, dest);
 }
+#endif
 
 void FastLZ77UnCompWram(const u32 *src, void *dest)
 {

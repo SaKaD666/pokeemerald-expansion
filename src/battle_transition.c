@@ -1420,7 +1420,8 @@ static bool8 Regi_Init(struct Task *task)
     InitPatternWeaveTransition(task);
     GetBg0TilesDst(&tilemap, &tileset);
     CpuFill16(0, tilemap, BG_SCREEN_SIZE);
-    CpuCopy16(sRegis_Tileset, tileset, 0x2000);
+    CpuFill16(0, tileset, 0x2000);
+    CpuCopy16(sRegis_Tileset, tileset, sizeof(sRegis_Tileset));
 
     task->tState++;
     return FALSE;

@@ -3920,11 +3920,12 @@ struct MemberStatePacket
     u16 jumpTimeStart;
     u8 funcId;
     u16 playAgainState;
+    u16 padding;
 };
 
 static void SendPacket_MemberState(struct PokemonJump_Player *player, u8 funcId, u16 playAgainState)
 {
-    struct MemberStatePacket packet;
+    struct MemberStatePacket packet = {0};
     packet.id = PACKET_MEMBER_STATE;
     packet.monState = player->monState;
     packet.jumpState = player->jumpState;

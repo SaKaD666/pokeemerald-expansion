@@ -79,31 +79,31 @@ static u8 SafeDereferenceU8(u8 *addr) {
     return ret;
 }
 
-static u32 SafeDereferenceU32(u32 *addr) {
+static UNUSED u32 SafeDereferenceU32(u32 *addr) {
     u32 ret = *addr;
     VERIFY_PTR(addr);
     return ret;
 }
 
-static u8 *SafeDereferenceU8Ptr(u8 **addr) {
+static UNUSED u8 *SafeDereferenceU8Ptr(u8 **addr) {
     u8 *ret = *addr;
     VERIFY_PTR(addr);
     return ret;
 }
 
-static u32 *SafeDereferenceU32Ptr(u32 **addr) {
+static UNUSED u32 *SafeDereferenceU32Ptr(u32 **addr) {
     u32 *ret = *addr;
     VERIFY_PTR(addr);
     return ret;
 }
 
-static struct WaveData2 *SafeDereferenceWavDataPtr(struct WaveData2 **addr) {
+static UNUSED struct WaveData2 *SafeDereferenceWavDataPtr(struct WaveData2 **addr) {
     struct WaveData2 *ret = *addr;
     VERIFY_PTR(addr);
     return ret;
 }
 
-static struct MP2KInstrument *SafeDereferenceMP2KInstrumentPtr(struct MP2KInstrument **addr) {
+static UNUSED struct MP2KInstrument *SafeDereferenceMP2KInstrumentPtr(struct MP2KInstrument **addr) {
     struct MP2KInstrument *ret = *addr;
     VERIFY_PTR(addr);
     return ret;
