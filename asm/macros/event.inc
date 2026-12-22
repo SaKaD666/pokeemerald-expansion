@@ -1369,19 +1369,19 @@
 	@ Adds value to the player's money. If adding 'value' money would exceed MAX_MONEY, the player's money is set to MAX_MONEY.
 	.macro addmoney value:req
 	.byte SCR_OP_ADDMONEY
-	ptrvalue \value
+	.4byte \value
 	.endm
 
 	@ Subtracts value from the player's money. If the player has less than 'value' money, their money is set to 0.
 	.macro removemoney value:req
 	.byte SCR_OP_REMOVEMONEY
-	ptrvalue \value
+	.4byte \value
 	.endm
 
 	@ Checks if the player has money >= value. VAR_RESULT is set to TRUE if the player has enough money, or FALSE if they do not.
 	.macro checkmoney value:req
 	.byte SCR_OP_CHECKMONEY
-	ptrvalue \value
+	.4byte \value
 	.endm
 
 	@ Creates a window showing how much money the player has.
@@ -2461,41 +2461,41 @@
 	@ When OW_USE_FAKE_RTC is true, adds a specified amount of time.
 	.macro addtime days:req, hours:req, minutes:req
 	callnative ScrCmd_addtime, requests_effects=1
-	ptrvalue \days
-	ptrvalue \hours
-	ptrvalue \minutes
+	.4byte \days
+	.4byte \hours
+	.4byte \minutes
 	.endm
 
 	@ When OW_USE_FAKE_RTC is true, adds a specified number of days to the time.
 	.macro adddays days:req
 	callnative ScrCmd_adddays, requests_effects=1
-	ptrvalue \days
+	.4byte \days
 	.endm
 
 	@ When OW_USE_FAKE_RTC is true, adds a specified number of days, hours, and minutes to the time.
 	.macro addhours hours:req
 	callnative ScrCmd_addhours, requests_effects=1
-	ptrvalue \hours
+	.4byte \hours
 	.endm
 
 	@ When OW_USE_FAKE_RTC is true, adds a specified number of days, hours, and minutes to the time.
 	.macro addminutes minutes:req
 	callnative ScrCmd_addminutes, requests_effects=1
-	ptrvalue \minutes
+	.4byte \minutes
 	.endm
 
 	@ Forwards the time to a specified hour and minute.
 	@ This causes the time to go to the next day if the time has already been past.
 	.macro fwdtime hours:req, minutes:req
 	callnative ScrCmd_fwdtime, requests_effects=1
-	ptrvalue \hours
-	ptrvalue \minutes
+	.4byte \hours
+	.4byte \minutes
 	.endm
 
 	@ Forwards the time to a specified day of the week. Uses a 0-index starting from Sunday.
 	.macro fwdweekday weekday:req
 	callnative ScrCmd_fwdweekday, requests_effects=1
-	ptrvalue \weekday
+	.4byte \weekday
 	.endm
 
 	@ ============================ @
