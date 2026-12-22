@@ -107,7 +107,7 @@
 	.macro jumpifstatus battler:req, flags:req, jumpInstr:req
 	.byte B_SCR_OP_JUMPIFSTATUS
 	.byte \battler
-	ptrvalue \flags
+	.4byte \flags
 	ptrvalue \jumpInstr
 	.endm
 
@@ -128,7 +128,7 @@
 	.macro jumpifsideaffecting battler:req, flags:req, jumpInstr:req
 	.byte B_SCR_OP_JUMPIFSIDEAFFECTING
 	.byte \battler
-	ptrvalue \flags
+	.4byte \flags
 	ptrvalue \jumpInstr
 	.endm
 
@@ -201,7 +201,7 @@
 	.byte B_SCR_OP_JUMPIFWORD
 	.byte \comparison
 	ptrvalue \wordPtr
-	ptrvalue \value
+	.4byte \value
 	ptrvalue \jumpInstr
 	.endm
 
@@ -269,7 +269,7 @@
 	.macro orword wordPtr:req, value:req
 	.byte B_SCR_OP_ORWORD
 	ptrvalue \wordPtr
-	ptrvalue \value
+	.4byte \value
 	.endm
 
 	.macro bicbyte bytePtr:req, value:req
@@ -287,7 +287,7 @@
 	.macro bicword wordPtr:req, value:req
 	.byte B_SCR_OP_BICWORD
 	ptrvalue \wordPtr
-	ptrvalue \value
+	.4byte \value
 	.endm
 
 	.macro pause frames:req
@@ -529,7 +529,7 @@
 	.macro statusanimation battler:req, status=0, isVolatile=FALSE
 	.byte B_SCR_OP_STATUSANIMATION
 	.byte \battler
-	ptrvalue \status
+	.4byte \status
 	.byte \isVolatile
 	.endm
 
@@ -1082,7 +1082,7 @@
 
 	.macro jumpifmoveresultflags flags:req failInstr:req
 	callnative BS_JumpIfMoveResultFlags
-	ptrvalue \flags
+	.4byte \flags
 	ptrvalue \failInstr
 	.endm
 
