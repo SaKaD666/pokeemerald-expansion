@@ -21,7 +21,11 @@ struct Task
     u8 prev;
     u8 next;
     u8 priority;
+#ifdef VER_64BIT
+    s16 data[NUM_TASK_DATA] __attribute__((aligned(8)));
+#else
     s16 data[NUM_TASK_DATA];
+#endif
 };
 
 extern struct Task gTasks[];
