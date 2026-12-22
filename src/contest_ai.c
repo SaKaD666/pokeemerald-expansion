@@ -840,7 +840,7 @@ static void ContestAICmd_if_most_appealing_move(void)
     if (eContestAI.scriptResult != FALSE)
         gAIScriptPtr = T1_READ_PTR(gAIScriptPtr + 0);
     else
-        gAIScriptPtr += 4;
+        gAIScriptPtr += sizeof(void *);
 }
 
 static void ContestAICmd_check_most_jamming_move(void)
@@ -1057,7 +1057,7 @@ static void ContestAICmd_if_combo_starter(void)
     if (eContestAI.scriptResult)
         gAIScriptPtr = T1_READ_PTR(gAIScriptPtr + 0);
     else
-        gAIScriptPtr += 4;
+        gAIScriptPtr += sizeof(void *);
 }
 
 static void ContestAICmd_if_not_combo_starter(void)
@@ -1067,7 +1067,7 @@ static void ContestAICmd_if_not_combo_starter(void)
     if (!eContestAI.scriptResult)
         gAIScriptPtr = T1_READ_PTR(gAIScriptPtr + 0);
     else
-        gAIScriptPtr += 4;
+        gAIScriptPtr += sizeof(void *);
 }
 
 static void ContestAICmd_check_combo_finisher(void)
@@ -1103,7 +1103,7 @@ static void ContestAICmd_if_combo_finisher(void)
     if (eContestAI.scriptResult)
         gAIScriptPtr = T1_READ_PTR(gAIScriptPtr + 0);
     else
-        gAIScriptPtr += 4;
+        gAIScriptPtr += sizeof(void *);
 }
 
 static void ContestAICmd_if_not_combo_finisher(void)
@@ -1113,7 +1113,7 @@ static void ContestAICmd_if_not_combo_finisher(void)
     if (!eContestAI.scriptResult)
         gAIScriptPtr = T1_READ_PTR(gAIScriptPtr + 0);
     else
-        gAIScriptPtr += 4;
+        gAIScriptPtr += sizeof(void *);
 }
 
 static void ContestAICmd_check_would_finish_combo(void)
@@ -1138,7 +1138,7 @@ static void ContestAICmd_if_would_finish_combo(void)
     if (eContestAI.scriptResult)
         gAIScriptPtr = T1_READ_PTR(gAIScriptPtr + 0);
     else
-        gAIScriptPtr += 4;
+        gAIScriptPtr += sizeof(void *);
 }
 
 static void ContestAICmd_if_would_not_finish_combo(void)
@@ -1148,7 +1148,7 @@ static void ContestAICmd_if_would_not_finish_combo(void)
     if (!eContestAI.scriptResult)
         gAIScriptPtr = T1_READ_PTR(gAIScriptPtr + 0);
     else
-        gAIScriptPtr += 4;
+        gAIScriptPtr += sizeof(void *);
 }
 
 static void ContestAICmd_get_condition(void)
@@ -1268,7 +1268,7 @@ static void ContestAICmd_if_can_participate(void)
     if (eContestAI.scriptResult)
         gAIScriptPtr = T1_READ_PTR(gAIScriptPtr + 0);
     else
-        gAIScriptPtr += 4;
+        gAIScriptPtr += sizeof(void *);
 }
 
 static void ContestAICmd_if_cannot_participate(void)
@@ -1278,7 +1278,7 @@ static void ContestAICmd_if_cannot_participate(void)
     if (!eContestAI.scriptResult)
         gAIScriptPtr = T1_READ_PTR(gAIScriptPtr + 0);
     else
-        gAIScriptPtr += 4;
+        gAIScriptPtr += sizeof(void *);
 }
 
 static void ContestAICmd_get_completed_combo(void)
@@ -1296,7 +1296,7 @@ static void ContestAICmd_if_completed_combo(void)
     if (eContestAI.scriptResult)
         gAIScriptPtr = T1_READ_PTR(gAIScriptPtr + 0);
     else
-        gAIScriptPtr += 4;
+        gAIScriptPtr += sizeof(void *);
 }
 
 static void ContestAICmd_if_not_completed_combo(void)
@@ -1306,7 +1306,7 @@ static void ContestAICmd_if_not_completed_combo(void)
     if (!eContestAI.scriptResult)
         gAIScriptPtr = T1_READ_PTR(gAIScriptPtr + 0);
     else
-        gAIScriptPtr += 4;
+        gAIScriptPtr += sizeof(void *);
 }
 
 static void ContestAICmd_get_points_diff(void)
@@ -1324,7 +1324,7 @@ static void ContestAICmd_if_points_more_than_mon(void)
     if (eContestAI.scriptResult < 0)
         gAIScriptPtr = T1_READ_PTR(gAIScriptPtr + 0);
     else
-        gAIScriptPtr += 4;
+        gAIScriptPtr += sizeof(void *);
 }
 
 static void ContestAICmd_if_points_less_than_mon(void)
@@ -1334,7 +1334,7 @@ static void ContestAICmd_if_points_less_than_mon(void)
     if (eContestAI.scriptResult > 0)
         gAIScriptPtr = T1_READ_PTR(gAIScriptPtr + 0);
     else
-        gAIScriptPtr += 4;
+        gAIScriptPtr += sizeof(void *);
 }
 
 static void ContestAICmd_if_points_eq_mon(void)
@@ -1344,7 +1344,7 @@ static void ContestAICmd_if_points_eq_mon(void)
     if (eContestAI.scriptResult == 0)
         gAIScriptPtr = T1_READ_PTR(gAIScriptPtr + 0);
     else
-        gAIScriptPtr += 4;
+        gAIScriptPtr += sizeof(void *);
 }
 
 static void ContestAICmd_if_points_not_eq_mon(void)
@@ -1354,7 +1354,7 @@ static void ContestAICmd_if_points_not_eq_mon(void)
     if (eContestAI.scriptResult != 0)
         gAIScriptPtr = T1_READ_PTR(gAIScriptPtr + 0);
     else
-        gAIScriptPtr += 4;
+        gAIScriptPtr += sizeof(void *);
 }
 
 static void ContestAICmd_get_preliminary_points_diff(void)
@@ -1372,7 +1372,7 @@ static void ContestAICmd_if_preliminary_points_more_than_mon(void)
     if (eContestAI.scriptResult < 0)
         gAIScriptPtr = T1_READ_PTR(gAIScriptPtr + 0);
     else
-        gAIScriptPtr += 4;
+        gAIScriptPtr += sizeof(void *);
 }
 
 static void ContestAICmd_if_preliminary_points_less_than_mon(void)
@@ -1382,7 +1382,7 @@ static void ContestAICmd_if_preliminary_points_less_than_mon(void)
     if (eContestAI.scriptResult > 0)
         gAIScriptPtr = T1_READ_PTR(gAIScriptPtr + 0);
     else
-        gAIScriptPtr += 4;
+        gAIScriptPtr += sizeof(void *);
 }
 
 static void ContestAICmd_if_preliminary_points_eq_mon(void)
@@ -1392,7 +1392,7 @@ static void ContestAICmd_if_preliminary_points_eq_mon(void)
     if (eContestAI.scriptResult == 0)
         gAIScriptPtr = T1_READ_PTR(gAIScriptPtr + 0);
     else
-        gAIScriptPtr += 4;
+        gAIScriptPtr += sizeof(void *);
 }
 
 static void ContestAICmd_if_preliminary_points_not_eq_mon(void)
@@ -1402,7 +1402,7 @@ static void ContestAICmd_if_preliminary_points_not_eq_mon(void)
     if (eContestAI.scriptResult != 0)
         gAIScriptPtr = T1_READ_PTR(gAIScriptPtr + 0);
     else
-        gAIScriptPtr += 4;
+        gAIScriptPtr += sizeof(void *);
 }
 
 static void ContestAICmd_get_used_moves_effect(void)
@@ -1571,7 +1571,7 @@ static void ContestAICmd_if_less_than(void)
     if (eContestAI.vars[gAIScriptPtr[1]] < T1_READ_16(gAIScriptPtr + 2))
         gAIScriptPtr = T1_READ_PTR(gAIScriptPtr + 4);
     else
-        gAIScriptPtr += 8;
+        gAIScriptPtr += 4 + sizeof(void *);
 }
 
 static void ContestAICmd_if_greater_than(void)
@@ -1579,7 +1579,7 @@ static void ContestAICmd_if_greater_than(void)
     if (eContestAI.vars[gAIScriptPtr[1]] > T1_READ_16(gAIScriptPtr + 2))
         gAIScriptPtr = T1_READ_PTR(gAIScriptPtr + 4);
     else
-        gAIScriptPtr += 8;
+        gAIScriptPtr += 4 + sizeof(void *);
 }
 
 static void ContestAICmd_if_eq(void)
@@ -1587,7 +1587,7 @@ static void ContestAICmd_if_eq(void)
     if (eContestAI.vars[gAIScriptPtr[1]] == T1_READ_16(gAIScriptPtr + 2))
         gAIScriptPtr = T1_READ_PTR(gAIScriptPtr + 4);
     else
-        gAIScriptPtr += 8;
+        gAIScriptPtr += 4 + sizeof(void *);
 }
 
 static void ContestAICmd_if_not_eq(void)
@@ -1595,7 +1595,7 @@ static void ContestAICmd_if_not_eq(void)
     if (eContestAI.vars[gAIScriptPtr[1]] != T1_READ_16(gAIScriptPtr + 2))
         gAIScriptPtr = T1_READ_PTR(gAIScriptPtr + 4);
     else
-        gAIScriptPtr += 8;
+        gAIScriptPtr += 4 + sizeof(void *);
 }
 
 static void ContestAICmd_if_less_than_var(void)
@@ -1721,7 +1721,7 @@ static void ContestAICmd_if_user_has_exciting_move(void)
     if (eContestAI.scriptResult)
         gAIScriptPtr = T1_READ_PTR(gAIScriptPtr + 0);
     else
-        gAIScriptPtr += 4;
+        gAIScriptPtr += sizeof(void *);
 }
 
 static void ContestAICmd_if_user_doesnt_have_exciting_move(void)
@@ -1731,7 +1731,7 @@ static void ContestAICmd_if_user_doesnt_have_exciting_move(void)
     if (!eContestAI.scriptResult)
         gAIScriptPtr = T1_READ_PTR(gAIScriptPtr + 0);
     else
-        gAIScriptPtr += 4;
+        gAIScriptPtr += sizeof(void *);
 }
 
 // BUG: This is checking if the user has a specific move, but when it's used in the AI script
@@ -1773,7 +1773,7 @@ static void ContestAICmd_if_user_has_move(void)
     if (eContestAI.scriptResult)
         gAIScriptPtr = T1_READ_PTR(gAIScriptPtr + 0);
     else
-        gAIScriptPtr += 4;
+        gAIScriptPtr += sizeof(void *);
 }
 
 static void ContestAICmd_if_user_doesnt_have_move(void)
@@ -1783,5 +1783,5 @@ static void ContestAICmd_if_user_doesnt_have_move(void)
     if (!eContestAI.scriptResult)
         gAIScriptPtr = T1_READ_PTR(gAIScriptPtr + 0);
     else
-        gAIScriptPtr += 4;
+        gAIScriptPtr += sizeof(void *);
 }
