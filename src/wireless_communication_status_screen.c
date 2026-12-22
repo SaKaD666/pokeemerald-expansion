@@ -44,11 +44,17 @@ enum {
 
 #define GROUPTYPE_NONE 0xFF
 
+#ifdef VER_64BIT
+#define NUM_WIRELESS_ACTIVITIES 16
+#else
+#define NUM_WIRELESS_ACTIVITIES NUM_TASK_DATA
+#endif
+
 struct WirelessCommunicationStatusScreen
 {
     u32 groupCounts[NUM_GROUPTYPES];
     u32 prevGroupCounts[NUM_GROUPTYPES];
-    u32 activities[NUM_TASK_DATA];
+    u32 activities[NUM_WIRELESS_ACTIVITIES];
     u8 taskId;
     u8 rfuTaskId;
     u8 filler[10];
@@ -440,7 +446,7 @@ static bool32 UpdateCommunicationCounts(u32 *groupCounts, u32 *prevGroupCounts, 
     struct RfuPlayer **players = (void *)gTasks[taskId].data;
     s32 i;
 
-    for (i = 0; i < NUM_TASK_DATA; i++)
+    for (i = 0; i < NUM_WIRELESS_ACTIVITIES; i++)
     {
         u32 activity = CountPlayersInGroupAndGetActivity(&(*players)[i], groupCountBuffer);
         if (activity != activities[i])
