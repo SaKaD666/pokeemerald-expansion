@@ -140,7 +140,7 @@ static void CPUWriteByte(void *dest, uint8_t val)
     *(uint8_t *)dest = val;
 }
 
-void CpuSet(const void *src, void *dst, u32 cnt)
+void CpuSet(const volatile void *src, volatile void *dst, u32 cnt)
 {
     if(dst == NULL)
     {
@@ -150,8 +150,8 @@ void CpuSet(const void *src, void *dst, u32 cnt)
     
     int count = cnt & 0x1FFFFF;
 
-    const u8 *source = src;
-    u8 *dest = dst;
+    const u8 *source = (const void *)src;
+    u8 *dest = (void *)dst;
 
     // 32-bit ?
     if ((cnt >> 26) & 1) {

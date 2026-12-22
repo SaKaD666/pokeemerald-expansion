@@ -91,7 +91,7 @@
 #define CpuFastCopy(src, dest, size) CpuFastSet(src, dest, ((size)/(32/8) & 0x1FFFFF))
 
 #ifdef PORTABLE
-extern void DmaSet(int dmaNum, const void *src, void *dest, u32 control);
+extern void DmaSet(int dmaNum, const volatile void *src, volatile void *dest, u32 control);
 #else
 #define DmaSetUnchecked(dmaNum, src, dest, control) \
 {                                                 \
@@ -176,7 +176,7 @@ extern void DmaSet(int dmaNum, const void *src, void *dest, u32 control);
     DmaSet(dmaNum,                                                                          \
            src,                                                                             \
            dest,                                                                            \
-           (DMA_ENABLE | DMA_START_NOW | DMA_##bit##BIT | DMA_SRC_INC | DMA_DEST_INC) << 16 \
+           ((u32)(DMA_ENABLE | DMA_START_NOW | DMA_##bit##BIT | DMA_SRC_INC | DMA_DEST_INC) << 16) \
          | ((size)/(bit/8)))
 
 #if MODERN

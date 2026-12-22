@@ -15,7 +15,7 @@ _Static_assert(sizeof(struct MP2KTrack) == sizeof(struct MusicPlayerTrack), "MP2
 // #define POKEMON_EXTENSIONS
 #define MIXED_AUDIO_BUFFER_SIZE 4907
 
-static u32 MidiKeyToFreq(struct WaveData2 *wav, u8 key, u8 pitch);
+extern u32 MidiKeyToFreq(struct WaveData2 *wav, u8 key, u8 pitch);
 void ChnVolSetAsm(struct MixerSource *chan, struct MP2KTrack *track);
 float *cgb_get_buffer();
 extern void * const gMPlayJumpTableTemplate[];
@@ -206,7 +206,6 @@ void MPlayJumpTableCopy(void **mplayJumpTable) {
 
 // Ends the current track. (Fine as in the Italian musical word, not English)
 void MP2K_event_fine(struct MP2KPlayerState *unused, struct MP2KTrack *track) {
-    struct MP2KTrack *r5 = track;
     for (struct MixerSource *chan = track->chan; chan != NULL; chan = chan->next) {
         if (chan->status & 0xC7) {
             chan->status |= 0x40;
@@ -526,7 +525,7 @@ returnEarly: ;
 }
 
 void TrackStop(void *playerPtr, void *trackPtr) {
-    struct MP2KPlayerState *player = (struct MP2KPlayerState *)playerPtr;
+    (void)playerPtr;
     struct MP2KTrack *track = (struct MP2KTrack *)trackPtr;
     if (track->status & 0x80) {
         for (struct MixerSource *chan = track->chan; chan != NULL; chan = chan->next) {

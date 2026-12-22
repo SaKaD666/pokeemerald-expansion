@@ -92,28 +92,31 @@ void RunDMAs(u32 type)
     }
 }
 
-void DmaSet(int dmaNum, const void *src, void *dest, u32 control)
+void DmaSet(int dmaNum, const volatile void *src, volatile void *dest, u32 control)
 {
+    const void *srcPtr = (const void *)src;
+    void *destPtr = (void *)dest;
+
     if (dmaNum >= DMA_COUNT)
     {
-        fprintf(stderr, "DmaSet with invalid DMA number: dmaNum=%d, src=%p, dest=%p, control=%d\n", dmaNum, src, dest, control);
+        fprintf(stderr, "DmaSet with invalid DMA number: dmaNum=%d, src=%p, dest=%p, control=%d\n", dmaNum, srcPtr, destPtr, control);
         return;
     }
 
     struct DMATransfer *dma = &DMASet[dmaNum];
-    dma->src = src;
-    dma->dst = dest;
+    dma->src = srcPtr;
+    dma->dst = destPtr;
     dma->size = control & 0x1ffff;
     dma->control = control >> 16;
     
     //todo: get rid of these
-    (&REG_DMA0SAD)[dmaNum * 3] = (u32)(uintptr_t)src;
-    (&REG_DMA0DAD)[dmaNum * 3] = (u32)(uintptr_t)dest;
+    (&REG_DMA0SAD)[dmaNum * 3] = (u32)(uintptr_t)srcPtr;
+    (&REG_DMA0DAD)[dmaNum * 3] = (u32)(uintptr_t)destPtr;
     (&REG_DMA0CNT)[dmaNum * 3] = control;
 
     dma = &DMAList[dmaNum];
-    dma->src = src;
-    dma->dst = dest;
+    dma->src = srcPtr;
+    dma->dst = destPtr;
     dma->size = control & 0x1ffff;
     dma->control = control >> 16;
 

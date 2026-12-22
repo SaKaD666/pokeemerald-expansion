@@ -391,7 +391,6 @@ static void RenderBGScanlineWin(int bgNum, uint16_t control, uint16_t hoffs, uin
     unsigned int mapHeightInPixels = mapHeight * 8;
     uint16_t *bgmap = (uint16_t *)BG_SCREEN_ADDR(screenBaseBlock);
     uint16_t* mask = scanline->bgMask;
-    uint8_t blendMode = (REG_BLDCNT >> 6) & 3;
     
     //for (int i = 0; i < DISPLAY_WIDTH; i++)
     //{
@@ -930,7 +929,6 @@ static void RenderBGScanlineNoEffect(int bgNum, uint16_t control, uint16_t hoffs
     unsigned int mapHeightInPixels = mapHeight * 8;
     uint16_t *bgmap = (uint16_t *)BG_SCREEN_ADDR(screenBaseBlock);
     uint16_t* mask = scanline->bgMask;
-    uint8_t blendMode = (REG_BLDCNT >> 6) & 3;
     
     if (windowsEnabled)
     {
@@ -996,7 +994,6 @@ static void RenderBGScanlineNoEffect(int bgNum, uint16_t control, uint16_t hoffs
     uint32_t tileLoc;
     uint32_t pixel;
     unsigned int x = 0;
-    bool shouldBlend = true;
     
     //memset(line, 0x8F00, DISPLAY_WIDTH*2);
     //for (int i = 0; i < DISPLAY_WIDTH; i++)
@@ -1289,7 +1286,6 @@ static void RenderRotScaleBGScanlineWinBlend(int bgNum, uint16_t control, uint16
     vBgCnt *bgcnt = (vBgCnt *)&control;
     unsigned int charBaseBlock = bgcnt->charBaseBlock;
     unsigned int screenBaseBlock = bgcnt->screenBaseBlock;
-    unsigned int mapWidth = 1 << (4 + (bgcnt->screenSize)); // number of tiles
 
     uint8_t *bgtiles = (uint8_t *)(VRAM_ + charBaseBlock * 0x4000);
     uint8_t *bgmap = (uint8_t *)(VRAM_ + screenBaseBlock * 0x800);
@@ -1432,7 +1428,6 @@ static void RenderRotScaleBGScanlineWin(int bgNum, uint16_t control, uint16_t x,
     vBgCnt *bgcnt = (vBgCnt *)&control;
     unsigned int charBaseBlock = bgcnt->charBaseBlock;
     unsigned int screenBaseBlock = bgcnt->screenBaseBlock;
-    unsigned int mapWidth = 1 << (4 + (bgcnt->screenSize)); // number of tiles
 
     uint8_t *bgtiles = (uint8_t *)(VRAM_ + charBaseBlock * 0x4000);
     uint8_t *bgmap = (uint8_t *)(VRAM_ + screenBaseBlock * 0x800);
@@ -1558,7 +1553,6 @@ static void RenderRotScaleBGScanlineBlend(int bgNum, uint16_t control, uint16_t 
     vBgCnt *bgcnt = (vBgCnt *)&control;
     unsigned int charBaseBlock = bgcnt->charBaseBlock;
     unsigned int screenBaseBlock = bgcnt->screenBaseBlock;
-    unsigned int mapWidth = 1 << (4 + (bgcnt->screenSize)); // number of tiles
 
     uint8_t *bgtiles = (uint8_t *)(VRAM_ + charBaseBlock * 0x4000);
     uint8_t *bgmap = (uint8_t *)(VRAM_ + screenBaseBlock * 0x800);
@@ -1701,7 +1695,6 @@ static void RenderRotScaleBGScanlineNoEffect(int bgNum, uint16_t control, uint16
     vBgCnt *bgcnt = (vBgCnt *)&control;
     unsigned int charBaseBlock = bgcnt->charBaseBlock;
     unsigned int screenBaseBlock = bgcnt->screenBaseBlock;
-    unsigned int mapWidth = 1 << (4 + (bgcnt->screenSize)); // number of tiles
 
     uint8_t *bgtiles = (uint8_t *)(VRAM_ + charBaseBlock * 0x4000);
     uint8_t *bgmap = (uint8_t *)(VRAM_ + screenBaseBlock * 0x800);
@@ -1875,7 +1868,9 @@ static void DrawSpritesWinMask(struct scanlineData* scanline, uint16_t vcount)
         }
 
         int rect_width = width;
+        (void)rect_width;
         int rect_height = height;
+        (void)rect_height;
 
         int half_width = width / 2;
         int half_height = height / 2;
@@ -1935,6 +1930,7 @@ static void DrawSpritesWinMask(struct scanlineData* scanline, uint16_t vcount)
             {
                 uint8_t *tiledata = (uint8_t *)objtiles;
                 uint16_t *palette = (uint16_t *)(PLTT + 0x200);
+                (void)palette;
                 int local_mosaicX;
                 int tex_x;
                 int tex_y;
@@ -2040,7 +2036,9 @@ static void inline_hack DrawAffineSprite(int SpriteIndex, struct scanlineData* s
     }
 
     int rect_width = width;
+    (void)rect_width;
     int rect_height = height;
+    (void)rect_height;
 
     int half_width = width / 2;
     int half_height = height / 2;
@@ -2688,7 +2686,7 @@ static void DrawScanline(uint16_t *pixels, uint16_t vcount)
         scanline.bgcnts[bgnum] = bgcnt;
         scanline.bgtoprio[bgnum] = priority = (bgcnt & 3);
         
-        char priorityCount = scanline.prioritySortedBgsCount[priority];
+        int priorityCount = scanline.prioritySortedBgsCount[priority];
         scanline.prioritySortedBgs[priority][priorityCount] = bgnum;
         scanline.prioritySortedBgsCount[priority]++;
     }
@@ -2698,7 +2696,7 @@ static void DrawScanline(uint16_t *pixels, uint16_t vcount)
     case 0:
         for (prnum = 3; prnum >= 0; prnum--)
         {
-            for (char prsub = scanline.prioritySortedBgsCount[prnum] - 1; prsub >= 0; prsub--)
+            for (int prsub = scanline.prioritySortedBgsCount[prnum] - 1; prsub >= 0; prsub--)
             {
                 bgnum = scanline.prioritySortedBgs[prnum][prsub];
                 if (isbgEnabled(bgnum))
@@ -2733,7 +2731,7 @@ static void DrawScanline(uint16_t *pixels, uint16_t vcount)
     case 1:
         for (prnum = 3; prnum >= 0; prnum--)
         {
-            for (char prsub = scanline.prioritySortedBgsCount[prnum] - 1; prsub >= 0; prsub--)
+            for (int prsub = scanline.prioritySortedBgsCount[prnum] - 1; prsub >= 0; prsub--)
             {
                 bgnum = scanline.prioritySortedBgs[prnum][prsub];
                 if (isbgEnabled(bgnum))
@@ -2804,7 +2802,6 @@ unsigned int frameskipcounter = 0;
 void DrawFrame(uint16_t *pixels)
 {
     int i;
-    int j;
     
     //memsetu16(pixels, *(uint16_t *)PLTT, DISPLAY_WIDTH * DISPLAY_HEIGHT);
 

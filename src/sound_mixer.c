@@ -483,7 +483,7 @@ static s8 sub_82DF758(struct MixerSource *chan, u32 current) {
     if(chan->blockCount != blockOffset) { // decode block if not decoded
         s32 s;
         chan->blockCount = blockOffset;
-        blockPtr = chan->wav->data + chan->blockCount * 0x21;
+        blockPtr = (u8 *)(chan->wav->data + chan->blockCount * 0x21);
         gBDPCMBlockBuffer[0] = s = (s8)*blockPtr++;
         gBDPCMBlockBuffer[1] = s += gDeltaEncodingTable[*blockPtr++ & 0xF];
         for(i = 2; i < 64; i+=2) {
