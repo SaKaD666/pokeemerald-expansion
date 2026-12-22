@@ -6300,7 +6300,11 @@ void ItemUseCB_EvolutionStone(u8 taskId, TaskFunc task)
 #define tState          data[0]
 #define tTargetSpecies  data[1]
 #define tAnimWait       data[2]
+#ifdef VER_64BIT
+#define tNextFunc       16
+#else
 #define tNextFunc       3
+#endif
 
 #define fusionType           data[6]
 #define firstFusion          data[7]
