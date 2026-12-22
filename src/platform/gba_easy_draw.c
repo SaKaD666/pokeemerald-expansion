@@ -150,6 +150,7 @@ static inline uint32_t getBgX(int bgNumber)
     {
         return REG_BG3X;
     }
+    return 0;
 }
 
 static inline uint32_t getBgY(int bgNumber)
@@ -162,6 +163,7 @@ static inline uint32_t getBgY(int bgNumber)
     {
         return REG_BG3Y;
     }
+    return 0;
 }
 
 static inline uint16_t getBgPA(int bgNumber)
@@ -174,6 +176,7 @@ static inline uint16_t getBgPA(int bgNumber)
     {
         return REG_BG3PA;
     }
+    return 0;
 }
 
 static inline uint16_t getBgPB(int bgNumber)
@@ -186,6 +189,7 @@ static inline uint16_t getBgPB(int bgNumber)
     {
         return REG_BG3PB;
     }
+    return 0;
 }
 
 static inline uint16_t getBgPC(int bgNumber)
@@ -198,6 +202,7 @@ static inline uint16_t getBgPC(int bgNumber)
     {
         return REG_BG3PC;
     }
+    return 0;
 }
 
 static inline uint16_t getBgPD(int bgNumber)
@@ -210,6 +215,7 @@ static inline uint16_t getBgPD(int bgNumber)
     {
         return REG_BG3PD;
     }
+    return 0;
 }
 
 static void RenderRotScaleBGScanline(int bgNum, uint16_t control, uint16_t x, uint16_t y, int lineNum, uint16_t *line)
@@ -217,7 +223,6 @@ static void RenderRotScaleBGScanline(int bgNum, uint16_t control, uint16_t x, ui
     vBgCnt *bgcnt = (vBgCnt *)&control;
     unsigned int charBaseBlock = bgcnt->charBaseBlock;
     unsigned int screenBaseBlock = bgcnt->screenBaseBlock;
-    unsigned int mapWidth = 1 << (4 + (bgcnt->screenSize)); // number of tiles
 
     uint8_t *bgtiles = (uint8_t *)(VRAM_ + charBaseBlock * 0x4000);
     uint8_t *bgmap = (uint8_t *)(VRAM_ + screenBaseBlock * 0x800);
@@ -419,7 +424,7 @@ static bool alphaBlendSelectTargetB(struct scanlineData* scanline, uint16_t* col
             
         for (unsigned int blndprsub = prsub; blndprsub < scanline->prioritySortedBgsCount[blndprnum]; blndprsub++)
         {
-            char currLayer = scanline->prioritySortedBgs[blndprnum][blndprsub];
+            int currLayer = scanline->prioritySortedBgs[blndprnum][blndprsub];
             if (getAlphaBit( scanline->layers[currLayer][pixelpos] ) == 1 && REG_BLDCNT & ( 1 << (8 + currLayer)) && isbgEnabled(currLayer))
             {
                 *colorOutput = scanline->layers[currLayer][pixelpos];
@@ -458,8 +463,6 @@ static bool winCheckHorizontalBounds(u16 left, u16 right, u16 xpos)
 static void DrawSprites(struct scanlineData* scanline, uint16_t vcount, bool windowsEnabled)
 {
     int i;
-    unsigned int x;
-    unsigned int y;
     void *objtiles = VRAM_ + 0x10000;
     unsigned int blendMode = (REG_BLDCNT >> 6) & 3;
     bool winShouldBlendPixel = true;
@@ -555,6 +558,8 @@ static void DrawSprites(struct scanlineData* scanline, uint16_t vcount, bool win
             matrix[1][0] = 0;
             matrix[1][1] = 0x100;
         }
+        (void)rect_width;
+        (void)rect_height;
 
         x += half_width;
         y += half_height;
@@ -563,8 +568,6 @@ static void DrawSprites(struct scanlineData* scanline, uint16_t vcount, bool win
         if (vcount >= (y - half_height) && vcount < (y + half_height))
         {
             int local_y = (oam->mosaic == 1) ? applySpriteVerticalMosaicEffect(vcount) - y : vcount - y;
-            int number  = oam->tileNum;
-            int palette = oam->paletteNum;
             bool flipX  = !isAffine && ((oam->matrixNum >> 3) & 1);
             bool flipY  = !isAffine && ((oam->matrixNum >> 4) & 1);
             bool is8BPP  = oam->bpp & 1;
@@ -696,7 +699,7 @@ static void DrawScanline(uint16_t *pixels, uint16_t vcount)
         scanline.bgcnts[bgnum] = bgcnt;
         scanline.bgtoprio[bgnum] = priority = (bgcnt & 3);
         
-        char priorityCount = scanline.prioritySortedBgsCount[priority];
+        int priorityCount = scanline.prioritySortedBgsCount[priority];
         scanline.prioritySortedBgs[priority][priorityCount] = bgnum;
         scanline.prioritySortedBgsCount[priority]++;
     }
@@ -814,9 +817,9 @@ static void DrawScanline(uint16_t *pixels, uint16_t vcount)
     //iterate trough every priority in order
     for (prnum = 3; prnum >= 0; prnum--)
     {
-        for (char prsub = scanline.prioritySortedBgsCount[prnum] - 1; prsub >= 0; prsub--)
+        for (int prsub = scanline.prioritySortedBgsCount[prnum] - 1; prsub >= 0; prsub--)
         {
-            char bgnum = scanline.prioritySortedBgs[prnum][prsub];
+            int bgnum = scanline.prioritySortedBgs[prnum][prsub];
             //if background is enabled then draw it
             if (isbgEnabled(bgnum))
             {
@@ -886,16 +889,17 @@ static void DrawScanline(uint16_t *pixels, uint16_t vcount)
 
 uint16_t *memsetu16(uint16_t *dst, uint16_t fill, size_t count)
 {
+    uint16_t *start = dst;
     for (int i = 0; i < count; i++)
     {
         *dst++ = fill;
     }
+    return start;
 }
 
 void DrawFrame(uint16_t *pixels)
 {
     int i;
-    int j;
 
     for (i = 0; i < DISPLAY_HEIGHT; i++)
     {
