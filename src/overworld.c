@@ -1851,8 +1851,16 @@ u8 UpdateSpritePaletteWithTime(u8 paletteNum)
 
 static void OverworldBasic(void)
 {
+#ifdef PORTABLE
+    MainCallback savedCb2 = gMain.callback2;
+    const struct MapLayout *savedLayout = gMapHeader.mapLayout;
+#endif
     ScriptContext_RunScript();
     RunTasks();
+#ifdef PORTABLE
+    if (gMain.callback2 == CB2_LoadMap || (gMain.callback2 != savedCb2 && gMapHeader.mapLayout != savedLayout))
+        return;
+#endif
     AnimateSprites();
     CameraUpdate();
     UpdateCameraPanning();
