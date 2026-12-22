@@ -110,8 +110,10 @@ static void Task_MixingRecordsRecv(u8);
 static void Task_SendPacket(u8);
 static void Task_CopyReceiveBuffer(u8);
 static void Task_SendPacket_SwitchToReceive(u8);
+#ifndef VER_64BIT
 static void *LoadPtrFromTaskData(const u16 *);
 static void StorePtrInTaskData(void *, u16 *);
+#endif
 static u8 GetMultiplayerId_(void);
 static void *GetPlayerRecvBuffer(u8);
 static void ReceiveOldManData(OldMan *, size_t, u8);
@@ -606,6 +608,7 @@ static void Task_SendPacket_SwitchToReceive(u8 taskId)
     sReadyToReceive = TRUE;
 }
 
+#ifndef VER_64BIT
 static void *LoadPtrFromTaskData(const u16 *asShort)
 {
     return (void *)(asShort[0] | (asShort[1] << 16));
@@ -616,6 +619,7 @@ static void StorePtrInTaskData(void *records, u16 *asShort)
     asShort[0] = (u32)records;
     asShort[1] = ((u32)records >> 16);
 }
+#endif
 
 static u8 GetMultiplayerId_(void)
 {

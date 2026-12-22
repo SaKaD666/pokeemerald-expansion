@@ -879,7 +879,7 @@ void FadeOutBody(struct MusicPlayerInfo *mplayInfo)
 #ifdef PORTABLE
 void TrkVolPitSet(void *mplayInfoPtr, void *trackPtr)
 {
-    struct MusicPlayerInfo *mplayInfo = (struct MusicPlayerInfo *)mplayInfoPtr;
+    (void)mplayInfoPtr;
     struct MusicPlayerTrack *track = (struct MusicPlayerTrack *)trackPtr;
 #else
 void TrkVolPitSet(struct MusicPlayerInfo *mplayInfo, struct MusicPlayerTrack *track)

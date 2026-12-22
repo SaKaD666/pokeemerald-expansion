@@ -2230,7 +2230,7 @@ static void ResetHPTaskData(u8 taskId, u8 caseId, u32 hp)
         tPartyId = hp;
         break;
     case 5:
-        SetTaskFuncWithFollowupFunc(taskId, Task_PartyMenuModifyHP, (TaskFunc)hp); // >casting hp as a taskfunc
+        SetTaskFuncWithFollowupFunc(taskId, Task_PartyMenuModifyHP, (TaskFunc)(uintptr_t)hp); // >casting hp as a taskfunc
         break;
     }
 }

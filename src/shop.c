@@ -427,10 +427,10 @@ static void Task_ShopMenu(u8 taskId)
 
 static void Task_HandleShopMenuBuy(u8 taskId)
 {
-    s16 *data = gTasks[taskId].data;
 #ifdef VER_64BIT
     SetPtrTaskArg(taskId, 16, CB2_InitBuyMenu);
 #else
+    s16 *data = gTasks[taskId].data;
     tCallbackHi = (u32)CB2_InitBuyMenu >> 16;
     tCallbackLo = (u32)CB2_InitBuyMenu;
 #endif
@@ -440,10 +440,10 @@ static void Task_HandleShopMenuBuy(u8 taskId)
 
 static void Task_HandleShopMenuSell(u8 taskId)
 {
-    s16 *data = gTasks[taskId].data;
 #ifdef VER_64BIT
     SetPtrTaskArg(taskId, 16, CB2_GoToSellMenu);
 #else
+    s16 *data = gTasks[taskId].data;
     tCallbackHi = (u32)CB2_GoToSellMenu >> 16;
     tCallbackLo = (u32)CB2_GoToSellMenu;
 #endif
@@ -471,7 +471,9 @@ static void Task_HandleShopMenuQuit(u8 taskId)
 
 static void Task_GoToBuyOrSellMenu(u8 taskId)
 {
+#ifndef VER_64BIT
     s16 *data = gTasks[taskId].data;
+#endif
     if (!gPaletteFade.active)
     {
         DestroyTask(taskId);

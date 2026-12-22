@@ -200,7 +200,7 @@ u8 ConsumeTrackByte(struct MP2KTrack *track) {
 
 void MPlayJumpTableCopy(void **mplayJumpTable) {
     for (uf8 i = 0; i < 36; i++) {
-        mplayJumpTable[i] = SafeDereferenceVoidPtr(&gMPlayJumpTableTemplate[i]);
+        mplayJumpTable[i] = SafeDereferenceVoidPtr((void *)&gMPlayJumpTableTemplate[i]);
     }
 }
 

@@ -2285,7 +2285,7 @@ static void PlayerHandleDMA3Transfer(enum BattlerId battler)
             | (gBattleResources->bufferA[battler][4] << 24);
     u16 sizeArg = gBattleResources->bufferA[battler][5] | (gBattleResources->bufferA[battler][6] << 8);
 
-    DmaCopyLarge16(3, &gBattleResources->bufferA[battler][7], (void *)dstArg, sizeArg, 0x1000);
+    DmaCopyLarge16(3, &gBattleResources->bufferA[battler][7], (void *)(uintptr_t)dstArg, sizeArg, 0x1000);
     BtlController_Complete(battler);
 }
 

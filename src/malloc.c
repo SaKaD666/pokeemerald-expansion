@@ -222,5 +222,5 @@ const char *MemBlockLocation(const struct MemBlock *block)
     if (!block->allocated)
         return NULL;
 
-    return (const char *)(ROM_START | (block->locationHi << 14) | block->locationLo);
+    return (const char *)(uintptr_t)(ROM_START | (block->locationHi << 14) | block->locationLo);
 }

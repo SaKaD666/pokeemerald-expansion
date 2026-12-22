@@ -2374,7 +2374,9 @@ static void Swap_Task_Exit(u8 taskId)
 
 static void Swap_Task_HandleYesNo(u8 taskId)
 {
+#ifndef VER_64BIT
     u16 loPtr, hiPtr;
+#endif
 
     if (sFactorySwapScreen->monPicAnimating == TRUE)
         return;
@@ -2948,7 +2950,9 @@ static void Swap_Task_SlideButtonOnOffScreen(u8 taskId)
 static void Swap_Task_ScreenInfoTransitionOut(u8 taskId)
 {
     u8 slideTaskId;
+#ifndef VER_64BIT
     u16 hiPtr, loPtr;
+#endif
 
     switch (gTasks[taskId].tState)
     {
@@ -3035,7 +3039,9 @@ static void Swap_Task_ScreenInfoTransitionOut(u8 taskId)
 static void Swap_Task_ScreenInfoTransitionIn(u8 taskId)
 {
     u8 slideTaskId;
+#ifndef VER_64BIT
     u16 hiPtr, loPtr;
+#endif
     if (sFactorySwapScreen->monPicAnimating == TRUE)
         return;
 

@@ -6327,7 +6327,7 @@ void IsFollowerFieldMoveUser(struct ScriptContext *ctx)
     *var = FALSE;
     if (follower && obj && !obj->invisible)
     {
-        u16 followIndex = ((u32)follower - (u32)gParties[B_TRAINER_PLAYER]) / sizeof(struct Pokemon);
+        u16 followIndex = ((u32)(uintptr_t)follower - (u32)(uintptr_t)gParties[B_TRAINER_PLAYER]) / sizeof(struct Pokemon);
         *var = userIndex == followIndex;
     }
 }
@@ -11351,12 +11351,12 @@ static void ApplyLevitateMovement(u8 taskId)
 
 static void DestroyLevitateMovementTask(u8 taskId)
 {
+#ifdef VER_64BIT
+    (void)GetPtrTaskArg(taskId, 16);
+#else
     struct ObjectEvent *objectEvent;
     struct Task *task = &gTasks[taskId];
 
-#ifdef VER_64BIT
-    objectEvent = GetPtrTaskArg(taskId, 16);
-#else
     LoadWordFromTwoHalfwords((u16*) &task->data[0], (u32 *)&objectEvent); // unused objectEvent
 #endif
     DestroyTask(taskId);

@@ -1205,10 +1205,10 @@ static void UNUSED BtlController_EmitDMA3Transfer(enum BattlerId battler, u32 bu
     s32 i;
 
     gBattleResources->transferBuffer[0] = CONTROLLER_DMA3TRANSFER;
-    gBattleResources->transferBuffer[1] = (u32)(dst);
-    gBattleResources->transferBuffer[2] = ((u32)(dst) & 0x0000FF00) >> 8;
-    gBattleResources->transferBuffer[3] = ((u32)(dst) & 0x00FF0000) >> 16;
-    gBattleResources->transferBuffer[4] = ((u32)(dst) & 0xFF000000) >> 24;
+    gBattleResources->transferBuffer[1] = (u32)(uintptr_t)(dst);
+    gBattleResources->transferBuffer[2] = ((u32)(uintptr_t)(dst) & 0x0000FF00) >> 8;
+    gBattleResources->transferBuffer[3] = ((u32)(uintptr_t)(dst) & 0x00FF0000) >> 16;
+    gBattleResources->transferBuffer[4] = ((u32)(uintptr_t)(dst) & 0xFF000000) >> 24;
     gBattleResources->transferBuffer[5] = size;
     gBattleResources->transferBuffer[6] = (size & 0xFF00) >> 8;
     for (i = 0; i < size; i++)

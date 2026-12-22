@@ -42,7 +42,7 @@
 
 #define CpuSmartCopy16(src, dest, size) \
 { \
-    if ((((size) & 0x1f) == 0) && ((((u32)(src)) & 3) == 0) && ((((u32)(dest)) & 3) == 0)) { \
+    if ((((size) & 0x1f) == 0) && ((((u32)(uintptr_t)(src)) & 3) == 0) && ((((u32)(uintptr_t)(dest)) & 3) == 0)) { \
         CpuFastCopy((src), (dest), (size)); \
     } else { \
         CpuCopy16((src), (dest), (size)); \

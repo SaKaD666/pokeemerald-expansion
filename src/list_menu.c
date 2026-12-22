@@ -848,7 +848,7 @@ void ListMenuSetTemplateField(u8 taskId, u8 field, s32 value)
     {
     case LISTFIELD_MOVECURSORFUNC:
     case LISTFIELD_MOVECURSORFUNC2:
-        data->template.moveCursorFunc = (void *)value;
+        data->template.moveCursorFunc = (void *)(uintptr_t)value;
         break;
     case LISTFIELD_TOTALITEMS:
         data->template.totalItems = value;
