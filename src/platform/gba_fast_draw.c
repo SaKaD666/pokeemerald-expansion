@@ -1219,6 +1219,7 @@ static inline uint32_t getBgX(int bgNumber)
     {
         return REG_BG3X;
     }
+    return 0;
 }
 
 static inline uint32_t getBgY(int bgNumber)
@@ -1231,6 +1232,7 @@ static inline uint32_t getBgY(int bgNumber)
     {
         return REG_BG3Y;
     }
+    return 0;
 }
 
 static inline uint16_t getBgPA(int bgNumber)
@@ -1243,6 +1245,7 @@ static inline uint16_t getBgPA(int bgNumber)
     {
         return REG_BG3PA;
     }
+    return 0;
 }
 
 static inline uint16_t getBgPB(int bgNumber)
@@ -1255,6 +1258,7 @@ static inline uint16_t getBgPB(int bgNumber)
     {
         return REG_BG3PB;
     }
+    return 0;
 }
 
 static inline uint16_t getBgPC(int bgNumber)
@@ -1267,6 +1271,7 @@ static inline uint16_t getBgPC(int bgNumber)
     {
         return REG_BG3PC;
     }
+    return 0;
 }
 
 static inline uint16_t getBgPD(int bgNumber)
@@ -1279,6 +1284,7 @@ static inline uint16_t getBgPD(int bgNumber)
     {
         return REG_BG3PD;
     }
+    return 0;
 }
 
 static void RenderRotScaleBGScanlineWinBlend(int bgNum, uint16_t control, uint16_t x, uint16_t y, int lineNum, uint16_t *line, struct scanlineData* scanline, bool windowsEnabled)
@@ -2791,10 +2797,12 @@ static void DrawScanline(uint16_t *pixels, uint16_t vcount)
 
 uint16_t *memsetu16(uint16_t *dst, uint16_t fill, size_t count)
 {
+    uint16_t *start = dst;
     for (int i = 0; i < count; i++)
     {
         *dst++ = fill;
     }
+    return start;
 }
 
 unsigned int frameskipcounter = 0;

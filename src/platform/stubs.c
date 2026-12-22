@@ -9,6 +9,7 @@
 #include "gba/flash_internal.h"
 #include "librfu.h"
 #include "libgcnmultiboot.h"
+#include "multiboot.h"
 #include "AgbRfu_LinkManager.h"
 
 
@@ -94,9 +95,9 @@ void GameCubeMultiBoot_HandleSerialInterrupt(struct GcmbStruct *p) {}
 void GameCubeMultiBoot_Init(struct GcmbStruct *p) { if (p) p->gcmb_field_2 = 0; }
 void GameCubeMultiBoot_Main(struct GcmbStruct *p) {}
 void GameCubeMultiBoot_Quit(void) {}
-void MultiBootCheckComplete(void) {}
-void MultiBootInit(void) {}
-void MultiBootMain(void) {}
-void MultiBootStartMaster(void) {}
+int MultiBootCheckComplete(struct MultiBootParam *mp) { (void)mp; return 0; }
+void MultiBootInit(struct MultiBootParam *mp) { (void)mp; }
+int MultiBootMain(struct MultiBootParam *mp) { (void)mp; return 0; }
+void MultiBootStartMaster(struct MultiBootParam *mp, const u8 *srcp, int length, u8 palette_color, s8 palette_speed) { (void)mp; (void)srcp; (void)length; (void)palette_color; (void)palette_speed; }
 
 #endif
