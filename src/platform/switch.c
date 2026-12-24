@@ -36,6 +36,7 @@
 static Framebuffer sFb;
 static bool sFbInit = false;
 static u32 sRgb555ToRgba8888[32768];
+static uint16_t sFrameBuffer[DISPLAY_WIDTH * DISPLAY_HEIGHT];
 #else
 static bool sVkInit = false;
 #endif
@@ -44,8 +45,6 @@ static PadState sPad;
 static u16 sKeys = 0;
 static bool sTurbo = false;
 static u32 sTurboFrame = 0;
-
-static uint16_t sFrameBuffer[DISPLAY_WIDTH * DISPLAY_HEIGHT];
 
 static AudioOutBuffer sAudioOutBufs[AUDIO_BUF_COUNT];
 static s16 *sAudioPcmBufs[AUDIO_BUF_COUNT];
@@ -262,11 +261,11 @@ void VBlankIntrWait(void)
     if (Platform_ShouldRunAudio())
     {
         m4aSoundVSync();
+#ifdef VIDEO_BACKEND_VULKAN
+        Video_PresentPpuFrame();
+#else
         memset(sFrameBuffer, 0, sizeof(sFrameBuffer));
         DrawFrame(sFrameBuffer);
-#ifdef VIDEO_BACKEND_VULKAN
-        Video_PresentRgb555(sFrameBuffer, DISPLAY_WIDTH, DISPLAY_HEIGHT);
-#else
         PresentFrame();
 #endif
     }

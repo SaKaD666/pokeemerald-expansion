@@ -158,11 +158,8 @@ void VBlankIntrWait(void)
 #ifdef VIDEO_BACKEND_VULKAN
     if (Platform_ShouldRunAudio())
     {
-        static uint16_t image[DISPLAY_WIDTH * DISPLAY_HEIGHT];
         m4aSoundVSync();
-        memset(image, 0, sizeof(image));
-        DrawFrame(image);
-        Video_PresentRgb555(image, DISPLAY_WIDTH, DISPLAY_HEIGHT);
+        Video_PresentPpuFrame();
     }
 #else
     if (Platform_ShouldRunAudio())
