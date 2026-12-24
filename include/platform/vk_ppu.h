@@ -40,6 +40,15 @@ struct VkPpuExtSecHeader
 #define VK_PPU_EXT_SEC_HEADER_BYTES  sizeof(struct VkPpuExtSecHeader)
 #define VK_PPU_EXT_SEC_TOTAL_BYTES   (VK_PPU_EXT_SEC_HEADER_BYTES + VK_PPU_EXT_SEC_MAX_SLOTS * VK_PPU_EXT_SEC_TILE_BYTES)
 
+struct VkPpuOamExt
+{
+    int16_t  x;
+    int16_t  y;
+    uint32_t flags;
+};
+
+#define VK_PPU_OAM_EXT_BYTES         (128u * sizeof(struct VkPpuOamExt))
+
 struct PpuViewport
 {
     uint32_t outW;

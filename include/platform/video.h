@@ -3,9 +3,20 @@
 
 #include "global.h"
 
+#ifdef PORTABLE
+void Video_GetActiveViewport(s32 *outW, s32 *outH, s32 *outSafeOffX, s32 *outSafeOffY);
+#endif
+
 #ifdef VIDEO_BACKEND_VULKAN
 #include <stdbool.h>
 #include <vulkan/vulkan.h>
+
+#define VK_PPU_OAM_EXT_VALID  (1u << 0)
+#define VK_PPU_OAM_EXT_HIDDEN (1u << 1)
+
+void VkPpu_OamExtBeginBuild(void);
+void VkPpu_OamExtSetEntry(uint32_t oamIndex, int32_t x, int32_t y, uint32_t flags);
+void VkPpu_OamExtCommit(void);
 
 enum VideoAspectMode
 {

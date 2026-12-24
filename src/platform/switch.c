@@ -107,6 +107,14 @@ const char *Platform_VkGetCachePath(void)
     return "sdmc:/switch/pokeemerald-expansion/vk_pipeline.cache";
 }
 #else
+void Video_GetActiveViewport(s32 *outW, s32 *outH, s32 *outSafeOffX, s32 *outSafeOffY)
+{
+    if (outW != NULL) *outW = DISPLAY_WIDTH;
+    if (outH != NULL) *outH = DISPLAY_HEIGHT;
+    if (outSafeOffX != NULL) *outSafeOffX = 0;
+    if (outSafeOffY != NULL) *outSafeOffY = 0;
+}
+
 static void InitColorLut(void)
 {
     for (u32 c = 0; c < 32768; c++)

@@ -58,6 +58,13 @@ layout(std430, set = 0, binding = 6) readonly buffer ExtSecBuffer
     uint slotPalettes[512];
     uint slotTiles[16384];
 } extSec;
+layout(std430, set = 0, binding = 7) readonly buffer OamExtBuffer { uint oamExt[]; };
+
+const uint OAM_EXT_VALID    = 1u << 0;
+const uint OAM_EXT_HIDDEN   = 1u << 1;
+
+const uint PPU_FLAG_EXTENDED_VIEW = 1u << 0;
+const uint PPU_FLAG_CLIP_BG0_SAFE = 1u << 1;
 
 const uint EXT_MAP_W        = 80u;
 const uint EXT_MAP_H        = 48u;
@@ -66,6 +73,41 @@ const int  EXT_ORIGIN_PIX_Y = 96;  // 6 * 16
 
 shared uint  sPltt[256];
 shared uint  sOam[256];
+shared uint  sOamExt[256];
+
+bool DecodeSpritePos(uint idx, uint a0, uint a1, out int outX, out int outY, out bool outIsExt)
+{
+    int rawX = int(a1 & 0x1FFu);
+    int rawY = int(a0 & 0xFFu);
+    if ((vp.flags & PPU_FLAG_EXTENDED_VIEW) != 0u)
+    {
+        uint posPacked = sOamExt[idx * 2u];
+        uint flags     = sOamExt[idx * 2u + 1u];
+        if ((flags & OAM_EXT_VALID) != 0u)
+        {
+            int extX = bitfieldExtract(int(posPacked), 0, 16);
+            int extY = bitfieldExtract(int(posPacked), 16, 16);
+            if ((extX & 511) == rawX && (extY & 255) == rawY)
+            {
+                if ((flags & OAM_EXT_HIDDEN) != 0u)
+                {
+                    outX = 0;
+                    outY = 0;
+                    outIsExt = true;
+                    return false;
+                }
+                outX = extX;
+                outY = extY;
+                outIsExt = true;
+                return true;
+            }
+        }
+    }
+    outX = rawX;
+    outY = rawY;
+    outIsExt = false;
+    return true;
+}
 shared uint  sTileSpriteMask[4][4];
 shared uint  sPrioWordMask[4];
 shared uint  sTileObjWinMask[4];
@@ -366,12 +408,25 @@ bool SampleTopSprite(int sy, int x, int y, bool obj1D,
                     sprY = ApplyMosaic(sprY, objMosY);
                 }
 
-                int spriteX = int(a1 & 0x1FFu);
-                int spriteY = int(a0 & 0xFFu);
-                int tx = (sprX - spriteX) & 511;
-                int ty = (sprY - spriteY) & 255;
-                if (tx >= boxW || ty >= boxH)
+                int spriteX, spriteY;
+                bool isExtPos;
+                if (!DecodeSpritePos(i, a0, a1, spriteX, spriteY, isExtPos))
                     continue;
+                int tx, ty;
+                if (isExtPos)
+                {
+                    tx = sprX - spriteX;
+                    ty = sprY - spriteY;
+                    if (tx < 0 || ty < 0 || tx >= boxW || ty >= boxH)
+                        continue;
+                }
+                else
+                {
+                    tx = (sprX - spriteX) & 511;
+                    ty = (sprY - spriteY) & 255;
+                    if (tx >= boxW || ty >= boxH)
+                        continue;
+                }
 
                 if (!isAffine)
                 {
@@ -481,12 +536,25 @@ bool SampleObjWinAt(int sy, int x, int y, uint dispcnt)
                 sprY = ApplyMosaic(sprY, objMosY);
             }
 
-            int spriteX = int(a1 & 0x1FFu);
-            int spriteY = int(a0 & 0xFFu);
-            int tx = (sprX - spriteX) & 511;
-            int ty = (sprY - spriteY) & 255;
-            if (tx >= boxW || ty >= boxH)
+            int spriteX, spriteY;
+            bool isExtPos;
+            if (!DecodeSpritePos(i, a0, a1, spriteX, spriteY, isExtPos))
                 continue;
+            int tx, ty;
+            if (isExtPos)
+            {
+                tx = sprX - spriteX;
+                ty = sprY - spriteY;
+                if (tx < 0 || ty < 0 || tx >= boxW || ty >= boxH)
+                    continue;
+            }
+            else
+            {
+                tx = (sprX - spriteX) & 511;
+                ty = (sprY - spriteY) & 255;
+                if (tx >= boxW || ty >= boxH)
+                    continue;
+            }
 
             if (!isAffine)
             {
@@ -544,9 +612,6 @@ bool SampleObjWinAt(int sy, int x, int y, uint dispcnt)
     }
     return false;
 }
-
-const uint PPU_FLAG_EXTENDED_VIEW = 1u << 0;
-const uint PPU_FLAG_CLIP_BG0_SAFE = 1u << 1;
 
 bool InWindowAxis(int coord, uint bounds, int gbaMax, bool isExt)
 {
@@ -643,9 +708,10 @@ void main()
 {
     uint tid = gl_LocalInvocationIndex; // 0..255
 
-    // Cache full 1 KB PLTT and 1 KB OAM into workgroup shared memory (1 word/thread)
-    sPltt[tid] = pltt[tid];
-    sOam[tid]  = oam[tid];
+    // Cache full 1 KB PLTT, 1 KB OAM and 1 KB OamExt into workgroup shared memory (1 word/thread)
+    sPltt[tid]   = pltt[tid];
+    sOam[tid]    = oam[tid];
+    sOamExt[tid] = oamExt[tid];
 
     if (tid < 16u)
         sTileSpriteMask[tid >> 2][tid & 3u] = 0u;
@@ -692,32 +758,43 @@ void main()
             bool doubleSize = isAffine && ((a0 & (1u << 9)) != 0u);
             int boxW = doubleSize ? (w * 2) : w;
             int boxH = doubleSize ? (h * 2) : h;
-            int sx   = int(a1 & 0x1FFu);
-            int sy   = int(a0 & 0xFFu);
-
-            int mosPadX = ((a0 & (1u << 12)) != 0u) ? int(sWgObjMosX) : 0;
-            int mosPadY = ((a0 & (1u << 12)) != 0u) ? int(sWgObjMosY) : 0;
-
-            bool hitX = (sx < sWgBounds.z && sx + boxW + mosPadX > sWgBounds.x)
-                     || (sx - 512 < sWgBounds.z && sx - 512 + boxW + mosPadX > sWgBounds.x);
-            bool hitY = (sy < sWgBounds.w && sy + boxH + mosPadY > sWgBounds.y)
-                     || (sy - 256 < sWgBounds.w && sy - 256 + boxH + mosPadY > sWgBounds.y);
-
-            if (hitX && hitY)
+            int sx, sy;
+            bool isExtPos;
+            if (DecodeSpritePos(tid, a0, a1, sx, sy, isExtPos))
             {
-                uint wIdx    = tid >> 5;
-                uint bitMask = 1u << (tid & 31u);
-                if (objMode < 2u)
+                int mosPadX = ((a0 & (1u << 12)) != 0u) ? int(sWgObjMosX) : 0;
+                int mosPadY = ((a0 & (1u << 12)) != 0u) ? int(sWgObjMosY) : 0;
+
+                bool hitX, hitY;
+                if (isExtPos)
                 {
-                    uint a2   = sOam[tid * 2u + 1u] & 0xFFFFu;
-                    uint prio = (a2 >> 10) & 3u;
-                    atomicOr(sTileSpriteMask[prio][wIdx], bitMask);
-                    atomicOr(sPrioWordMask[prio], 1u << wIdx);
+                    hitX = (sx + boxW + mosPadX > sWgBounds.x && sx < sWgBounds.z);
+                    hitY = (sy + boxH + mosPadY > sWgBounds.y && sy < sWgBounds.w);
                 }
                 else
                 {
-                    atomicOr(sTileObjWinMask[wIdx], bitMask);
-                    atomicOr(sObjWinWordMask, 1u << wIdx);
+                    hitX = (sx < sWgBounds.z && sx + boxW + mosPadX > sWgBounds.x)
+                        || (sx - 512 < sWgBounds.z && sx - 512 + boxW + mosPadX > sWgBounds.x);
+                    hitY = (sy < sWgBounds.w && sy + boxH + mosPadY > sWgBounds.y)
+                        || (sy - 256 < sWgBounds.w && sy - 256 + boxH + mosPadY > sWgBounds.y);
+                }
+
+                if (hitX && hitY)
+                {
+                    uint wIdx    = tid >> 5;
+                    uint bitMask = 1u << (tid & 31u);
+                    if (objMode < 2u)
+                    {
+                        uint a2   = sOam[tid * 2u + 1u] & 0xFFFFu;
+                        uint prio = (a2 >> 10) & 3u;
+                        atomicOr(sTileSpriteMask[prio][wIdx], bitMask);
+                        atomicOr(sPrioWordMask[prio], 1u << wIdx);
+                    }
+                    else
+                    {
+                        atomicOr(sTileObjWinMask[wIdx], bitMask);
+                        atomicOr(sObjWinWordMask, 1u << wIdx);
+                    }
                 }
             }
         }

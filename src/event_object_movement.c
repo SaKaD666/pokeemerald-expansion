@@ -33,6 +33,9 @@
 #include "random.h"
 #include "region_map.h"
 #include "rtc.h"
+#ifdef PORTABLE
+#include "platform/video.h"
+#endif
 #include "script.h"
 #include "sound.h"
 #include "sprite.h"
@@ -2902,6 +2905,18 @@ void TrySpawnLightSprites(s16 camX, s16 camY)
     }
 }
 
+#ifdef PORTABLE
+static void GetExtendedMarginsMeta(s32 *extraMetaX, s32 *extraMetaY)
+{
+    s32 vw = DISPLAY_WIDTH, vh = DISPLAY_HEIGHT, offX = 0, offY = 0;
+    Video_GetActiveViewport(&vw, &vh, &offX, &offY);
+    if (extraMetaX != NULL)
+        *extraMetaX = (offX > 0) ? ((offX + 15) / 16) : 0;
+    if (extraMetaY != NULL)
+        *extraMetaY = (offY > 0) ? ((offY + 15) / 16) : 0;
+}
+#endif
+
 void TrySpawnObjectEvents(s16 cameraX, s16 cameraY)
 {
     u8 i;
@@ -2913,6 +2928,15 @@ void TrySpawnObjectEvents(s16 cameraX, s16 cameraY)
         s16 right = gSaveBlock1Ptr->pos.x + MAP_OFFSET_W + 2;
         s16 top = gSaveBlock1Ptr->pos.y;
         s16 bottom = gSaveBlock1Ptr->pos.y + MAP_OFFSET_H + 2;
+#ifdef PORTABLE
+        s32 extraMetaX = 0, extraMetaY = 0;
+        s16 extLeft, extRight, extTop, extBottom;
+        GetExtendedMarginsMeta(&extraMetaX, &extraMetaY);
+        extLeft = left - extraMetaX;
+        extRight = right + extraMetaX;
+        extTop = top - extraMetaY;
+        extBottom = bottom + extraMetaY;
+#endif
 
         if (CurrentBattlePyramidLocation() != PYRAMID_LOCATION_NONE)
             objectCount = GetNumBattlePyramidObjectEvents();
@@ -2935,6 +2959,26 @@ void TrySpawnObjectEvents(s16 cameraX, s16 cameraY)
                     TrySpawnObjectEventTemplate(template, gSaveBlock1Ptr->location.mapNum, gSaveBlock1Ptr->location.mapGroup, cameraX, cameraY);
             }
         }
+#ifdef PORTABLE
+        if (extraMetaX != 0 || extraMetaY != 0)
+        {
+            for (i = 0; i < objectCount; i++)
+            {
+                struct ObjectEventTemplate *template = &gSaveBlock1Ptr->objectEventTemplates[i];
+                s16 npcX = template->x + MAP_OFFSET;
+                s16 npcY = template->y + MAP_OFFSET;
+                bool8 inCore = (top <= npcY && bottom >= npcY && left <= npcX && right >= npcX);
+
+                if (!inCore && extTop <= npcY && extBottom >= npcY && extLeft <= npcX && extRight >= npcX && !FlagGet(template->flagId))
+                {
+                    if (template->graphicsId == OBJ_EVENT_GFX_LIGHT_SPRITE)
+                        SpawnLightSprite(npcX, npcY, cameraX, cameraY, template->trainerRange_berryTreeId);
+                    else
+                        TrySpawnObjectEventTemplate(template, gSaveBlock1Ptr->location.mapNum, gSaveBlock1Ptr->location.mapGroup, cameraX, cameraY);
+                }
+            }
+        }
+#endif
     }
 }
 
@@ -2976,6 +3020,14 @@ static void RemoveObjectEventIfOutsideView(struct ObjectEvent *objectEvent)
     s16 right =  gSaveBlock1Ptr->pos.x + 17;
     s16 top =    gSaveBlock1Ptr->pos.y;
     s16 bottom = gSaveBlock1Ptr->pos.y + 16;
+#ifdef PORTABLE
+    s32 extraMetaX = 0, extraMetaY = 0;
+    GetExtendedMarginsMeta(&extraMetaX, &extraMetaY);
+    left -= extraMetaX;
+    right += extraMetaX;
+    top -= extraMetaY;
+    bottom += extraMetaY;
+#endif
 
     if (objectEvent->currentCoords.x >= left && objectEvent->currentCoords.x <= right
      && objectEvent->currentCoords.y >= top && objectEvent->currentCoords.y <= bottom)
@@ -9613,11 +9665,23 @@ static void UpdateObjectEventOffscreen(struct ObjectEvent *objectEvent, struct S
     if (objectEvent->graphicsId == OBJ_EVENT_GFX_SS_ANNE)
         minX = -32;
 
+#ifdef PORTABLE
+    {
+        s32 vw = DISPLAY_WIDTH, vh = DISPLAY_HEIGHT, offX = 0, offY = 0;
+        Video_GetActiveViewport(&vw, &vh, &offX, &offY);
+        if (x >= DISPLAY_WIDTH + offX + 16 || x2 < minX - offX)
+            objectEvent->offScreen = TRUE;
+
+        if (y >= DISPLAY_HEIGHT + offY + 16 || y2 < -16 - offY)
+            objectEvent->offScreen = TRUE;
+    }
+#else
     if (x >= DISPLAY_WIDTH + 16 || x2 < minX)
         objectEvent->offScreen = TRUE;
 
     if (y >= DISPLAY_HEIGHT + 16 || y2 < -16)
         objectEvent->offScreen = TRUE;
+#endif
 }
 
 static void UpdateObjectEventSpriteVisibility(struct ObjectEvent *objectEvent, struct Sprite *sprite)
@@ -10995,10 +11059,21 @@ void UpdateObjectEventSpriteInvisibility(struct Sprite *sprite, bool8 invisible)
     x2 = x - (sprite->centerToCornerVecX >> 1);
     y2 = y - (sprite->centerToCornerVecY >> 1);
 
+#ifdef PORTABLE
+    {
+        s32 vw = DISPLAY_WIDTH, vh = DISPLAY_HEIGHT, offX = 0, offY = 0;
+        Video_GetActiveViewport(&vw, &vh, &offX, &offY);
+        if ((s16)x >= DISPLAY_WIDTH + offX + 16 || x2 < -16 - offX)
+            sprite->invisible = TRUE;
+        if ((s16)y >= DISPLAY_HEIGHT + offY + 16 || y2 < -16 - offY)
+            sprite->invisible = TRUE;
+    }
+#else
     if ((s16)x >= DISPLAY_WIDTH + 16 || x2 < -16)
         sprite->invisible = TRUE;
     if ((s16)y >= DISPLAY_HEIGHT + 16 || y2 < -16)
         sprite->invisible = TRUE;
+#endif
 }
 
 #define sInvisible     data[2]

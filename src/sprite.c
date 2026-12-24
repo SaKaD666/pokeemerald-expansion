@@ -8,6 +8,9 @@
 #include "battle_anim.h"
 #include "test/test.h"
 #include "decompress.h"
+#ifdef VIDEO_BACKEND_VULKAN
+#include "platform/video.h"
+#endif
 
 #define MAX_SPRITE_COPY_REQUESTS 64
 
@@ -93,6 +96,9 @@ static void AllocSpriteTileRange(u16 tag, u16 start, u16 count);
 static void DoLoadSpritePalette(const u16 *src, u16 paletteOffset);
 static void UpdateSpriteMatrixAnchorPos(struct Sprite *, s32, s32);
 static bool32 AddToOamBuffer(u8 *oamIndex, const struct OamData *oam, bool32 copyToObjWin);
+#ifdef VIDEO_BACKEND_VULKAN
+static bool8 AddSpriteToOamBufferExt(struct Sprite *sprite, u8 *oamIndex, s32 trueX, s32 trueY);
+#endif
 
 typedef void (*AnimFunc)(struct Sprite *);
 typedef void (*AnimCmdFunc)(struct Sprite *);
@@ -326,6 +332,11 @@ void BuildOamBuffer(void)
     u8 skippedSprites[MAX_SPRITES];
     u32 skippedSpritesN = 0;
     u32 matrices = 0;
+#ifdef VIDEO_BACKEND_VULKAN
+    s16 trueX[MAX_SPRITES];
+    s16 trueY[MAX_SPRITES];
+    VkPpu_OamExtBeginBuild();
+#endif
 
     for (i = 0; i < MAX_SPRITES; i++)
     {
@@ -333,7 +344,9 @@ void BuildOamBuffer(void)
         // relatively stable between frames.
         u32 index = sSpriteOrder[i];
         struct Sprite *sprite = &gSprites[index];
+#ifndef VIDEO_BACKEND_VULKAN
         s32 y;
+#endif
         if (!sprite->inUse || sprite->invisible)
         {
             skippedSprites[skippedSpritesN++] = index;
@@ -345,15 +358,47 @@ void BuildOamBuffer(void)
 
         if (sprite->coordOffsetEnabled)
         {
+#ifdef VIDEO_BACKEND_VULKAN
+            s32 tx = sprite->x + sprite->x2 + sprite->centerToCornerVecX + gSpriteCoordOffsetX;
+            s32 ty = sprite->y + sprite->y2 + sprite->centerToCornerVecY + gSpriteCoordOffsetY;
+            trueX[index] = (s16)tx;
+            trueY[index] = (s16)ty;
+            sprite->oam.x = tx;
+            sprite->oam.y = ty;
+#else
             sprite->oam.x = sprite->x + sprite->x2 + sprite->centerToCornerVecX + gSpriteCoordOffsetX;
             sprite->oam.y = sprite->y + sprite->y2 + sprite->centerToCornerVecY + gSpriteCoordOffsetY;
+#endif
         }
         else
         {
+#ifdef VIDEO_BACKEND_VULKAN
+            s32 tx = sprite->x + sprite->x2 + sprite->centerToCornerVecX;
+            s32 ty = sprite->y + sprite->y2 + sprite->centerToCornerVecY;
+            trueX[index] = (s16)tx;
+            trueY[index] = (s16)ty;
+            sprite->oam.x = tx;
+            sprite->oam.y = ty;
+#else
             sprite->oam.x = sprite->x + sprite->x2 + sprite->centerToCornerVecX;
             sprite->oam.y = sprite->y + sprite->y2 + sprite->centerToCornerVecY;
+#endif
         }
 
+#ifdef VIDEO_BACKEND_VULKAN
+        {
+            s32 sortY = trueY[index];
+            if (sortY < -128)
+                sortY = -128;
+            else if (sortY > 320)
+                sortY = 320;
+            spritePriorities[toSort++]
+                = (sprite->oam.priority << 30)
+                | (sprite->subpriority << 22)
+                | (((320 - sortY) & 0x1FF) << 13)
+                | (index << 0);
+        }
+#else
         y = sprite->oam.y;
         if (y >= DISPLAY_HEIGHT)
         {
@@ -376,6 +421,7 @@ void BuildOamBuffer(void)
             | (sprite->subpriority << 22)
             | (((159 - y) & 0x1FF) << 13)
             | (index << 0);
+#endif
     }
 
     SortSprites(spritePriorities, toSort);
@@ -390,12 +436,23 @@ void BuildOamBuffer(void)
 
     for (i = 0, oamIndex = 0; i < toSort; i++)
     {
-        if (AddSpriteToOamBuffer(&gSprites[spritePriorities[i] & 0xFF], &oamIndex))
+        u32 idx = spritePriorities[i] & 0xFF;
+#ifdef VIDEO_BACKEND_VULKAN
+        if (AddSpriteToOamBufferExt(&gSprites[idx], &oamIndex, trueX[idx], trueY[idx]))
             break;
+#else
+        if (AddSpriteToOamBuffer(&gSprites[idx], &oamIndex))
+            break;
+#endif
     }
 
     for (i = oamIndex; i < sOamDummyIndex; i++)
+    {
         gMain.oamBuffer[i] = gDummyOamData;
+#ifdef VIDEO_BACKEND_VULKAN
+        VkPpu_OamExtSetEntry(i, gDummyOamData.x, gDummyOamData.y, VK_PPU_OAM_EXT_VALID | VK_PPU_OAM_EXT_HIDDEN);
+#endif
+    }
     sOamDummyIndex = oamIndex;
 
     for (i = 0; matrices != 0; i++, matrices >>= 1)
@@ -607,7 +664,12 @@ void ResetOamRange(u32 start, u32 end)
 void LoadOam(void)
 {
     if (!gMain.oamLoadDisabled)
+    {
         CpuCopy32(gMain.oamBuffer, (void *)OAM, sizeof(gMain.oamBuffer));
+#ifdef VIDEO_BACKEND_VULKAN
+        VkPpu_OamExtCommit();
+#endif
+    }
 }
 
 void ClearSpriteCopyRequests(void)
@@ -1919,6 +1981,102 @@ static bool32 AddToOamBuffer(u8 *oamIndex, const struct OamData *oam, bool32 cop
 
     return FALSE;
 }
+
+#ifdef VIDEO_BACKEND_VULKAN
+static bool32 AddToOamBufferExt(u8 *oamIndex, const struct OamData *oam, bool32 copyToObjWin, s32 trueX, s32 trueY)
+{
+    if (*oamIndex >= gOamLimit)
+        return TRUE;
+
+    gMain.oamBuffer[*oamIndex] = *oam;
+    VkPpu_OamExtSetEntry(*oamIndex, trueX, trueY, VK_PPU_OAM_EXT_VALID);
+    (*oamIndex)++;
+
+    if (copyToObjWin)
+    {
+        if (*oamIndex >= gOamLimit)
+            return TRUE;
+        gMain.oamBuffer[*oamIndex] = *oam;
+        gMain.oamBuffer[*oamIndex].objMode = ST_OAM_OBJ_WINDOW;
+        VkPpu_OamExtSetEntry(*oamIndex, trueX, trueY, VK_PPU_OAM_EXT_VALID);
+        (*oamIndex)++;
+    }
+
+    return FALSE;
+}
+
+static bool8 AddSubspritesToOamBufferExt(struct Sprite *sprite, u8 *oamIndex, s32 parentTrueX, s32 parentTrueY)
+{
+    const struct SubspriteTable *subspriteTable;
+    struct OamData *oam;
+
+    if (*oamIndex >= gOamLimit)
+        return TRUE;
+
+    subspriteTable = &sprite->subspriteTables[sprite->subspriteTableNum];
+    oam = &sprite->oam;
+
+    if (!subspriteTable || !subspriteTable->subsprites)
+    {
+        return AddToOamBufferExt(oamIndex, oam, sprite->copyToObjWin, parentTrueX, parentTrueY);
+    }
+    else
+    {
+        u16 tileNum = oam->tileNum;
+        u8 subspriteCount = subspriteTable->subspriteCount;
+        u8 hFlip = ((s32)oam->matrixNum >> 3) & 1;
+        u8 vFlip = ((s32)oam->matrixNum >> 4) & 1;
+        s32 baseTrueX = parentTrueX - sprite->centerToCornerVecX;
+        s32 baseTrueY = parentTrueY - sprite->centerToCornerVecY;
+
+        for (u32 i = 0; i < subspriteCount; i++)
+        {
+            s16 x = subspriteTable->subsprites[i].x;
+            s16 y = subspriteTable->subsprites[i].y;
+
+            if (*oamIndex >= gOamLimit)
+                return TRUE;
+
+            if (hFlip)
+            {
+                s8 width = gOamDimensions[subspriteTable->subsprites[i].shape][subspriteTable->subsprites[i].size].width;
+                x = -(s16)(x + width);
+            }
+
+            if (vFlip)
+            {
+                s8 height = gOamDimensions[subspriteTable->subsprites[i].shape][subspriteTable->subsprites[i].size].height;
+                y = -(s16)(y + height);
+            }
+
+            struct OamData subspriteOam = *oam;
+            s32 subTrueX = baseTrueX + x;
+            s32 subTrueY = baseTrueY + y;
+            subspriteOam.shape = subspriteTable->subsprites[i].shape;
+            subspriteOam.size = subspriteTable->subsprites[i].size;
+            subspriteOam.x = subTrueX;
+            subspriteOam.y = subTrueY;
+            subspriteOam.tileNum = tileNum + subspriteTable->subsprites[i].tileOffset;
+
+            if (sprite->subspriteMode < SUBSPRITES_IGNORE_PRIORITY)
+                subspriteOam.priority = subspriteTable->subsprites[i].priority;
+
+            if (AddToOamBufferExt(oamIndex, &subspriteOam, sprite->copyToObjWin, subTrueX, subTrueY))
+                return TRUE;
+        }
+    }
+
+    return FALSE;
+}
+
+static bool8 AddSpriteToOamBufferExt(struct Sprite *sprite, u8 *oamIndex, s32 trueX, s32 trueY)
+{
+    if (!sprite->subspriteTables || sprite->subspriteMode == SUBSPRITES_OFF)
+        return AddToOamBufferExt(oamIndex, &sprite->oam, sprite->copyToObjWin, trueX, trueY);
+    else
+        return AddSubspritesToOamBufferExt(sprite, oamIndex, trueX, trueY);
+}
+#endif
 
 static const u8 sSpanPerImage[4][4] =
 {
