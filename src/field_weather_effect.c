@@ -2546,8 +2546,16 @@ static const struct SpriteTemplate sBubbleSpriteTemplate =
 
 static void CreateBubbleSprite(u16 coordsIndex)
 {
+#ifdef PORTABLE
+    s32 vw, vh, offX, offY;
+    Video_GetActiveViewport(&vw, &vh, &offX, &offY);
+    s32 screenX = (((s32)sBubbleStartCoords[coordsIndex][0] + gSpriteCoordOffsetX) & 0x1FF) - offX;
+    s16 x = (s16)(screenX - gSpriteCoordOffsetX);
+    s16 y = (s16)(sBubbleStartCoords[coordsIndex][1] + offY - gSpriteCoordOffsetY);
+#else
     s16 x = sBubbleStartCoords[coordsIndex][0];
     s16 y = sBubbleStartCoords[coordsIndex][1] - gSpriteCoordOffsetY;
+#endif
     u8 spriteId = CreateSpriteAtEndUnchecked(&sBubbleSpriteTemplate, x, y, 0);
     if (spriteId != MAX_SPRITES)
     {

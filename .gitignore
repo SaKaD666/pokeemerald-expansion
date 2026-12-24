@@ -76,3 +76,4 @@ memory
 *.nro
 *.nacp
 .cache/
+vk_pipeline.cache
