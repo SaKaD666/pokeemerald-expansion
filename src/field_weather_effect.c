@@ -6,6 +6,13 @@ static inline bool8 Weather_GetExtendedViewport(s32 *vw, s32 *vh, s32 *offX, s32
     Video_GetActiveViewport(vw, vh, offX, offY);
     return (*vw > DISPLAY_WIDTH || *vh > DISPLAY_HEIGHT);
 }
+#ifdef VIDEO_BACKEND_VULKAN
+static inline u16 Weather_Mod320(s32 v)
+{
+    s32 r = v % 320;
+    return (u16)((r < 0) ? (r + 320) : r);
+}
+#endif
 #endif
 #include "battle_anim.h"
 #include "event_object_movement.h"
@@ -1475,7 +1482,17 @@ void FogHorizontal_InitAll(void)
 
 void FogHorizontal_Main(void)
 {
+#ifdef VIDEO_BACKEND_VULKAN
+    {
+        s32 vw, vh, offX, offY;
+        if (Weather_GetExtendedViewport(&vw, &vh, &offX, &offY))
+            gWeatherPtr->fogHScrollPosX = Weather_Mod320((s32)gSpriteCoordOffsetX - (s32)gWeatherPtr->fogHScrollOffset);
+        else
+            gWeatherPtr->fogHScrollPosX = (gSpriteCoordOffsetX - gWeatherPtr->fogHScrollOffset) & 0xFF;
+    }
+#else
     gWeatherPtr->fogHScrollPosX = (gSpriteCoordOffsetX - gWeatherPtr->fogHScrollOffset) & 0xFF;
+#endif
     if (++gWeatherPtr->fogHScrollCounter > 3)
     {
         gWeatherPtr->fogHScrollCounter = 0;
@@ -1508,7 +1525,17 @@ void FogHorizontal_Main(void)
 
 bool8 FogHorizontal_Finish(void)
 {
+#ifdef VIDEO_BACKEND_VULKAN
+    {
+        s32 vw, vh, offX, offY;
+        if (Weather_GetExtendedViewport(&vw, &vh, &offX, &offY))
+            gWeatherPtr->fogHScrollPosX = Weather_Mod320((s32)gSpriteCoordOffsetX - (s32)gWeatherPtr->fogHScrollOffset);
+        else
+            gWeatherPtr->fogHScrollPosX = (gSpriteCoordOffsetX - gWeatherPtr->fogHScrollOffset) & 0xFF;
+    }
+#else
     gWeatherPtr->fogHScrollPosX = (gSpriteCoordOffsetX - gWeatherPtr->fogHScrollOffset) & 0xFF;
+#endif
     if (++gWeatherPtr->fogHScrollCounter > 3)
     {
         gWeatherPtr->fogHScrollCounter = 0;
@@ -1651,7 +1678,7 @@ void Ash_Main(void)
         s32 vw, vh, offX, offY;
         if (Weather_GetExtendedViewport(&vw, &vh, &offX, &offY))
         {
-            gWeatherPtr->ashBaseSpritesX = gSpriteCoordOffsetX & 0xFF;
+            gWeatherPtr->ashBaseSpritesX = Weather_Mod320((s32)gSpriteCoordOffsetX);
         }
         else
         {
@@ -1946,7 +1973,17 @@ static void UpdateFogDiagonalMovement(void)
         gWeatherPtr->fogDScrollYCounter = 0;
     }
 
+#ifdef VIDEO_BACKEND_VULKAN
+    {
+        s32 vw, vh, offX, offY;
+        if (Weather_GetExtendedViewport(&vw, &vh, &offX, &offY))
+            gWeatherPtr->fogDBaseSpritesX = Weather_Mod320((s32)gSpriteCoordOffsetX - (s32)gWeatherPtr->fogDXOffset);
+        else
+            gWeatherPtr->fogDBaseSpritesX = (gSpriteCoordOffsetX - gWeatherPtr->fogDXOffset) & 0xFF;
+    }
+#else
     gWeatherPtr->fogDBaseSpritesX = (gSpriteCoordOffsetX - gWeatherPtr->fogDXOffset) & 0xFF;
+#endif
     gWeatherPtr->fogDPosY = gSpriteCoordOffsetY + gWeatherPtr->fogDYOffset;
 }
 
@@ -2179,7 +2216,17 @@ static void UpdateSandstormMovement(void)
 {
     gWeatherPtr->sandstormXOffset -= gSineTable[gWeatherPtr->sandstormWaveIndex] * 4;
     gWeatherPtr->sandstormYOffset -= gSineTable[gWeatherPtr->sandstormWaveIndex];
+#ifdef VIDEO_BACKEND_VULKAN
+    {
+        s32 vw, vh, offX, offY;
+        if (Weather_GetExtendedViewport(&vw, &vh, &offX, &offY))
+            gWeatherPtr->sandstormBaseSpritesX = Weather_Mod320((s32)gSpriteCoordOffsetX + (s32)((s32)gWeatherPtr->sandstormXOffset >> 8));
+        else
+            gWeatherPtr->sandstormBaseSpritesX = (gSpriteCoordOffsetX + (gWeatherPtr->sandstormXOffset >> 8)) & 0xFF;
+    }
+#else
     gWeatherPtr->sandstormBaseSpritesX = (gSpriteCoordOffsetX + (gWeatherPtr->sandstormXOffset >> 8)) & 0xFF;
+#endif
     gWeatherPtr->sandstormPosY = gSpriteCoordOffsetY + (gWeatherPtr->sandstormYOffset >> 8);
 }
 
