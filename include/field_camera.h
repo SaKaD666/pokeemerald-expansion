@@ -29,5 +29,11 @@ void SetCameraPanning(s16 horizontal, s16 vertical);
 void InstallCameraPanAheadCallback(void);
 void UpdateCameraPanning(void);
 void FieldUpdateBgTilemapScroll(void);
+#ifdef PORTABLE
+bool8 FieldCamera_FillExtendedTilemaps(u16 *outBg1, u16 *outBg2, u16 *outBg3,
+                                       u32 widthTiles, u32 heightTiles,
+                                       s32 originOffsetMetaX, s32 originOffsetMetaY,
+                                       u8 *outTileOffX, u8 *outTileOffY);
+#endif
 
 #endif //GUARD_FIELD_CAMERA_H

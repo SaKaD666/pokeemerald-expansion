@@ -42,7 +42,7 @@ layout(push_constant) uniform PpuViewport
     uint scanlineCount;
     uint extendedMask;
     uint flags;
-    uint pad;
+    uint extOriginPacked;
 } vp;
 
 layout(std430, set = 0, binding = 0) readonly buffer VramBuffer { uint vram[]; };
@@ -50,6 +50,12 @@ layout(std430, set = 0, binding = 1) readonly buffer PlttBuffer { uint pltt[]; }
 layout(std430, set = 0, binding = 2) readonly buffer OamBuffer  { uint oam[];  };
 layout(std430, set = 0, binding = 3) readonly buffer ScanlineBuffer { ScanlineState scanlines[]; };
 layout(rgba8,  set = 0, binding = 4) writeonly uniform image2D outImage;
+layout(std430, set = 0, binding = 5) readonly buffer ExtTilemapBuffer { uint extTilemaps[]; };
+
+const uint EXT_MAP_W        = 80u;
+const uint EXT_MAP_H        = 48u;
+const int  EXT_ORIGIN_PIX_X = 192; // 12 * 16
+const int  EXT_ORIGIN_PIX_Y = 96;  // 6 * 16
 
 shared uint  sPltt[256];
 shared uint  sOam[256];
@@ -117,9 +123,47 @@ vec4 UnpackRgb555(uint color)
     );
 }
 
+uint ReadExtTilemapU16(int bg, uint tileX, uint tileY)
+{
+    uint idx  = uint(bg - 1) * (EXT_MAP_W * EXT_MAP_H) + tileY * EXT_MAP_W + tileX;
+    uint word = extTilemaps[idx >> 1];
+    return ((idx & 1u) != 0u) ? (word >> 16) : (word & 0xFFFFu);
+}
+
 bool SampleBgText(int bg, int sy, int x, int y, uint cnt, out uint outColor)
 {
     uint charBase   = ((cnt >> 2) & 3u) * 0x4000u;
+
+    if (bg >= 1 && bg <= 3 && (vp.extendedMask & (1u << uint(bg))) != 0u)
+    {
+        uint baseX = vp.extOriginPacked & 0xFFu;
+        uint baseY = (vp.extOriginPacked >> 8) & 0xFFu;
+        int diffX  = bitfieldExtract(int((scanlines[sy].bghofs[bg] - baseX) & 0xFFu), 0, 8);
+        int diffY  = bitfieldExtract(int((scanlines[sy].bgvofs[bg] - baseY) & 0xFFu), 0, 8);
+        int mapX   = x + diffX + EXT_ORIGIN_PIX_X;
+        int mapY   = y + diffY + EXT_ORIGIN_PIX_Y;
+        if (mapX < 0 || mapX >= int(EXT_MAP_W * 8u) || mapY < 0 || mapY >= int(EXT_MAP_H * 8u))
+            return false;
+
+        uint entry   = ReadExtTilemapU16(bg, uint(mapX) >> 3, uint(mapY) >> 3);
+        uint tileNum = entry & 0x3FFu;
+        bool hFlip   = (entry & (1u << 10)) != 0u;
+        bool vFlip   = (entry & (1u << 11)) != 0u;
+        uint tx      = hFlip ? (7u - (uint(mapX) & 7u)) : (uint(mapX) & 7u);
+        uint ty      = vFlip ? (7u - (uint(mapY) & 7u)) : (uint(mapY) & 7u);
+
+        uint addr = charBase + tileNum * 32u + ty * 4u + (tx >> 1);
+        if (addr >= 0x10000u)
+            return false;
+        uint byteVal = ReadVramU8(addr);
+        uint pix = ((tx & 1u) != 0u) ? (byteVal >> 4) : (byteVal & 0xFu);
+        if (pix == 0u)
+            return false;
+        uint palNum = (entry >> 12) & 0xFu;
+        outColor = ReadPlttU16((palNum * 16u + pix) * 2u);
+        return true;
+    }
+
     uint screenBase = ((cnt >> 8) & 0x1Fu) * 0x800u;
     bool is8bpp     = ((cnt >> 7) & 1u) != 0u;
     uint sizeMode   = (cnt >> 14) & 3u;

@@ -91,6 +91,145 @@ void GetCameraOffsetWithPan(s16 *x, s16 *y)
     *y = sFieldCameraOffset.yPixelOffset + sVerticalCameraPan + 8;
 }
 
+#ifdef PORTABLE
+bool8 FieldCamera_FillExtendedTilemaps(u16 *outBg1, u16 *outBg2, u16 *outBg3,
+                                       u32 widthTiles, u32 heightTiles,
+                                       s32 originOffsetMetaX, s32 originOffsetMetaY,
+                                       u8 *outTileOffX, u8 *outTileOffY)
+{
+    const struct MapLayout *mapLayout;
+    u32 numPrimary;
+    u32 metaW, metaH;
+    u32 mx, my;
+    int camMetaX, camMetaY;
+
+    if (outBg1 == NULL || outBg2 == NULL || outBg3 == NULL
+        || (widthTiles & 1u) != 0 || (heightTiles & 1u) != 0)
+        return FALSE;
+
+    mapLayout = gMapHeader.mapLayout;
+    if (mapLayout == NULL
+        || mapLayout->primaryTileset == NULL
+        || mapLayout->secondaryTileset == NULL
+        || mapLayout->primaryTileset->metatiles == NULL
+        || mapLayout->secondaryTileset->metatiles == NULL)
+        return FALSE;
+
+    camMetaX = gSaveBlock1Ptr->pos.x;
+    camMetaY = gSaveBlock1Ptr->pos.y;
+    if (outTileOffX != NULL)
+        *outTileOffX = sFieldCameraOffset.xTileOffset;
+    if (outTileOffY != NULL)
+        *outTileOffY = sFieldCameraOffset.yTileOffset;
+
+    numPrimary = GetNumMetatilesInPrimary(mapLayout);
+    metaW = widthTiles / 2u;
+    metaH = heightTiles / 2u;
+
+    for (my = 0; my < metaH; my++)
+    {
+        u32 row0 = (my * 2u) * widthTiles;
+        u32 row1 = row0 + widthTiles;
+        int mapY = camMetaY + (int)my - originOffsetMetaY;
+
+        for (mx = 0; mx < metaW; mx++)
+        {
+            int mapX = camMetaX + (int)mx - originOffsetMetaX;
+            u16 metatileId;
+            u8 layerType;
+            const u16 *tiles;
+            u32 c0 = mx * 2u;
+            u32 o0 = row0 + c0;
+            u32 o1 = o0 + 1u;
+            u32 o2 = row1 + c0;
+            u32 o3 = o2 + 1u;
+
+            FieldMap_GetExtendedMetatileAt(mapX, mapY, &metatileId, &layerType);
+            if (metatileId > NUM_METATILES_TOTAL)
+                metatileId = 0;
+            if (metatileId < numPrimary)
+            {
+                tiles = mapLayout->primaryTileset->metatiles + metatileId * NUM_TILES_PER_METATILE;
+            }
+            else
+            {
+                tiles = mapLayout->secondaryTileset->metatiles + (metatileId - numPrimary) * NUM_TILES_PER_METATILE;
+            }
+
+            switch (layerType)
+            {
+            case METATILE_LAYER_TYPE_SPLIT:
+                outBg3[o0] = tiles[0];
+                outBg3[o1] = tiles[1];
+                outBg3[o2] = tiles[2];
+                outBg3[o3] = tiles[3];
+
+                outBg2[o0] = 0;
+                outBg2[o1] = 0;
+                outBg2[o2] = 0;
+                outBg2[o3] = 0;
+
+                outBg1[o0] = tiles[4];
+                outBg1[o1] = tiles[5];
+                outBg1[o2] = tiles[6];
+                outBg1[o3] = tiles[7];
+                break;
+            case METATILE_LAYER_TYPE_COVERED:
+                outBg3[o0] = tiles[0];
+                outBg3[o1] = tiles[1];
+                outBg3[o2] = tiles[2];
+                outBg3[o3] = tiles[3];
+
+                outBg2[o0] = tiles[4];
+                outBg2[o1] = tiles[5];
+                outBg2[o2] = tiles[6];
+                outBg2[o3] = tiles[7];
+
+                outBg1[o0] = 0;
+                outBg1[o1] = 0;
+                outBg1[o2] = 0;
+                outBg1[o3] = 0;
+                break;
+            case METATILE_LAYER_TYPE_NORMAL:
+                outBg3[o0] = 0x3014;
+                outBg3[o1] = 0x3014;
+                outBg3[o2] = 0x3014;
+                outBg3[o3] = 0x3014;
+
+                outBg2[o0] = tiles[0];
+                outBg2[o1] = tiles[1];
+                outBg2[o2] = tiles[2];
+                outBg2[o3] = tiles[3];
+
+                outBg1[o0] = tiles[4];
+                outBg1[o1] = tiles[5];
+                outBg1[o2] = tiles[6];
+                outBg1[o3] = tiles[7];
+                break;
+            default:
+                outBg3[o0] = 0;
+                outBg3[o1] = 0;
+                outBg3[o2] = 0;
+                outBg3[o3] = 0;
+
+                outBg2[o0] = 0;
+                outBg2[o1] = 0;
+                outBg2[o2] = 0;
+                outBg2[o3] = 0;
+
+                outBg1[o0] = 0;
+                outBg1[o1] = 0;
+                outBg1[o2] = 0;
+                outBg1[o3] = 0;
+                break;
+            }
+        }
+    }
+
+    return TRUE;
+}
+#endif
+
 void DrawWholeMapView(void)
 {
     DrawWholeMapViewInternal(gSaveBlock1Ptr->pos.x, gSaveBlock1Ptr->pos.y, gMapHeader.mapLayout);

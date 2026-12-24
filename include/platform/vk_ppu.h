@@ -15,6 +15,13 @@
 #define VK_PPU_FLAG_EXTENDED_VIEW (1u << 0)
 #define VK_PPU_FLAG_CLIP_BG0_SAFE (1u << 1)
 
+#define VK_PPU_EXT_MAP_W             80u
+#define VK_PPU_EXT_MAP_H             48u
+#define VK_PPU_EXT_MAP_LAYERS        3u
+#define VK_PPU_EXT_MAP_ORIGIN_META_X 12
+#define VK_PPU_EXT_MAP_ORIGIN_META_Y 6
+#define VK_PPU_EXT_MAP_BYTES         (VK_PPU_EXT_MAP_LAYERS * VK_PPU_EXT_MAP_W * VK_PPU_EXT_MAP_H * sizeof(uint16_t))
+
 struct PpuViewport
 {
     uint32_t outW;
@@ -24,7 +31,7 @@ struct PpuViewport
     uint32_t scanlineCount;
     uint32_t extendedMask;
     uint32_t flags;
-    uint32_t pad;
+    uint32_t extOriginPacked;
 };
 
 struct PpuScanlineState

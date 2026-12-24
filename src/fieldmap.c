@@ -448,6 +448,129 @@ u8 MapGridGetMetatileLayerTypeAt(s32 x, s32 y)
     return MapGridGetMetatileAttributeAt(x, y, METATILE_ATTRIBUTE_LAYER_TYPE);
 }
 
+#ifdef PORTABLE
+static bool8 TryLookupConnectionMetatile(const struct MapHeader *hdr, s32 lx, s32 ly, s32 depth, u16 *outMetatileId)
+{
+    s32 i;
+    s32 curW, curH;
+
+    if (hdr == NULL || hdr->connections == NULL || hdr->mapLayout == NULL)
+        return FALSE;
+
+    curW = hdr->mapLayout->width;
+    curH = hdr->mapLayout->height;
+
+    for (i = 0; i < hdr->connections->count; i++)
+    {
+        const struct MapConnection *conn = &hdr->connections->connections[i];
+        const struct MapHeader *cMap = GetMapHeaderFromConnection(conn);
+        s32 cW, cH;
+        s32 cx, cy;
+        bool8 aligned;
+
+        if (cMap == NULL || cMap->mapLayout == NULL || cMap->mapLayout->map == NULL)
+            continue;
+
+        cW = cMap->mapLayout->width;
+        cH = cMap->mapLayout->height;
+        aligned = FALSE;
+
+        switch (conn->direction)
+        {
+        case CONNECTION_NORTH:
+            if (ly >= 0)
+                continue;
+            cx = lx - conn->offset;
+            cy = ly + cH;
+            aligned = (cy >= 0 && cy < cH);
+            break;
+        case CONNECTION_SOUTH:
+            if (ly < curH)
+                continue;
+            cx = lx - conn->offset;
+            cy = ly - curH;
+            aligned = (cy >= 0 && cy < cH);
+            break;
+        case CONNECTION_WEST:
+            if (lx >= 0)
+                continue;
+            cx = lx + cW;
+            cy = ly - conn->offset;
+            aligned = (cx >= 0 && cx < cW);
+            break;
+        case CONNECTION_EAST:
+            if (lx < curW)
+                continue;
+            cx = lx - curW;
+            cy = ly - conn->offset;
+            aligned = (cx >= 0 && cx < cW);
+            break;
+        default:
+            continue;
+        }
+
+        if (cx >= 0 && cx < cW && cy >= 0 && cy < cH)
+        {
+            *outMetatileId = UNPACK_METATILE(cMap->mapLayout->map[cx + cy * cW]);
+            return TRUE;
+        }
+
+        if (depth == 0 && aligned)
+        {
+            if (TryLookupConnectionMetatile(cMap, cx, cy, 1, outMetatileId))
+                return TRUE;
+        }
+    }
+
+    return FALSE;
+}
+
+void FieldMap_GetExtendedMetatileAt(s32 x, s32 y, u16 *outMetatileId, u8 *outLayerType)
+{
+    const struct MapLayout *curLayout = gMapHeader.mapLayout;
+    s32 lx = x - MAP_OFFSET;
+    s32 ly = y - MAP_OFFSET;
+    u16 metatileId;
+    u8 layerType;
+
+    if (curLayout == NULL)
+    {
+        if (outMetatileId != NULL)
+            *outMetatileId = 0;
+        if (outLayerType != NULL)
+            *outLayerType = 0;
+        return;
+    }
+
+    if (lx >= 0 && lx < curLayout->width && ly >= 0 && ly < curLayout->height)
+    {
+        metatileId = MapGridGetMetatileIdAt(x, y);
+    }
+    else if (!TryLookupConnectionMetatile(&gMapHeader, lx, ly, 0, &metatileId))
+    {
+        if (curLayout->isFrlg)
+        {
+            s32 bw = curLayout->borderWidth;
+            s32 bh = curLayout->borderHeight;
+            s32 xprime = (((x - MAP_OFFSET) % bw) + bw) % bw;
+            s32 yprime = (((y - MAP_OFFSET) % bh) + bh) % bh;
+            metatileId = curLayout->border[xprime + yprime * bw] & MAPGRID_METATILE_ID_MASK;
+        }
+        else
+        {
+            s32 idx = ((x + 1) & 1) + (((y + 1) & 1) * 2);
+            metatileId = curLayout->border[idx] & MAPGRID_METATILE_ID_MASK;
+        }
+    }
+
+    layerType = GetAttributeByMetatileIdAndMapLayout(metatileId, METATILE_ATTRIBUTE_LAYER_TYPE, curLayout->isFrlg);
+    if (outMetatileId != NULL)
+        *outMetatileId = metatileId;
+    if (outLayerType != NULL)
+        *outLayerType = layerType;
+}
+#endif
+
 void MapGridSetMetatileIdAt(s32 x, s32 y, u16 metatile)
 {
     if (AreCoordsWithinMapGridBounds(x, y))
