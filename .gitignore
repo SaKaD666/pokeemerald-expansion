@@ -71,3 +71,7 @@ tools/aif2pcm/aif2pcm
 __pycache__
 .map_version
 memory
+*.sav
+*.sav.tmp
+*.nro
+*.nacp

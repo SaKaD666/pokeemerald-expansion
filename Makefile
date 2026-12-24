@@ -799,7 +799,7 @@ ifeq ($(TARGET_OS),SWITCH)
 SWITCH_ELF := build/$(PORTABLE_DIR)/pokeemerald-expansion.elf
 SWITCH_NACP := build/$(PORTABLE_DIR)/pokeemerald-expansion.nacp
 SWITCH_NRO := build/$(PORTABLE_DIR)/pokeemerald-expansion.nro
-$(SWITCH_ELF): tools generated $(OBJS)
+$(SWITCH_ELF): $(OBJS) | tools generated
 	@mkdir -p $(dir $@)
 	$(PORTABLE_CC) $(PORTABLE_LDFLAGS) -o $@ $(foreach obj,$(OBJS),$(obj)) $(PORTABLE_LIBS)
 $(SWITCH_NACP):
@@ -811,7 +811,7 @@ switch: $(SWITCH_NRO)
 .PHONY: switch
 else
 PORTABLE_EXE := build/$(PORTABLE_DIR)/pokeemerald-expansion
-$(PORTABLE_EXE): tools generated $(OBJS)
+$(PORTABLE_EXE): $(OBJS) | tools generated
 	@mkdir -p $(dir $@)
 	$(PORTABLE_CC) $(PORTABLE_LDFLAGS) -o $@ $(foreach obj,$(OBJS),$(obj)) $(PORTABLE_LIBS)
 portable: $(PORTABLE_EXE)

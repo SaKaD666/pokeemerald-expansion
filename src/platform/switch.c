@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "global.h"
+#include "platform.h"
 #include "platform/dma.h"
 #include "platform/system.h"
 #include "main.h"
@@ -65,13 +66,16 @@ static void ClearFramebuffers(void)
         u32 stride = 0;
         u32 *fb = (u32 *)framebufferBegin(&sFb, &stride);
         if (fb != NULL)
+        {
             memset(fb, 0, (size_t)stride * SWITCH_FB_HEIGHT);
-        framebufferEnd(&sFb);
+            framebufferEnd(&sFb);
+        }
     }
 }
 
 static void SwitchShutdown(void)
 {
+    Platform_FlushSaveIfDirty();
     if (sAudioInit)
     {
         audoutStopAudioOut();
@@ -96,10 +100,7 @@ static void PresentFrame(void)
     u32 stride = 0;
     u32 *fb = (u32 *)framebufferBegin(&sFb, &stride);
     if (fb == NULL)
-    {
-        framebufferEnd(&sFb);
         return;
-    }
 
     u32 stridePixels = stride / sizeof(u32);
     for (u32 y = 0; y < DISPLAY_HEIGHT; y++)
@@ -183,14 +184,14 @@ void VBlankIntrWait(void)
     REG_VCOUNT = 161;
     sTurboFrame++;
     RunDMAsAndVBlank();
+    Platform_FlushSaveIfDirty();
     if (Platform_ShouldRunAudio())
+    {
         m4aSoundVSync();
-
-    memset(sFrameBuffer, 0, sizeof(sFrameBuffer));
-    DrawFrame(sFrameBuffer);
-
-    if (Platform_ShouldRunAudio())
+        memset(sFrameBuffer, 0, sizeof(sFrameBuffer));
+        DrawFrame(sFrameBuffer);
         PresentFrame();
+    }
 }
 
 static s16 ClampFloatToS16(float sample)

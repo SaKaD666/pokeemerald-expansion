@@ -31,11 +31,15 @@ const u16 *gFlashMaxTime = sFlashMaxTime;
 u16 (*WaitForFlashWrite)(u8, u8 *, u8) = NULL;
 u16 gFlashNumRemainingBytes = 0;
 
+static bool sFlashDirty = false;
+
 static void FlashSyncFromFile(void)
 {
     memset(sFlashBuffer, 0xFF, sizeof(sFlashBuffer));
 
     FILE *saveFile = fopen(FLASH_SAVE_PATH, "rb");
+    if (saveFile == NULL)
+        saveFile = fopen(FLASH_SAVE_PATH ".tmp", "rb");
     if (saveFile == NULL)
         return;
 
@@ -43,31 +47,40 @@ static void FlashSyncFromFile(void)
     fclose(saveFile);
 }
 
-static void FlashStoreToFile(void)
+static bool FlashStoreToFile(void)
 {
 #ifdef TARGET_OS_SWITCH
     if (mkdir("sdmc:/switch", 0777) != 0 && errno != EEXIST)
-        return;
+        return false;
     if (mkdir(FLASH_SAVE_DIR, 0777) != 0 && errno != EEXIST)
-        return;
+        return false;
 #endif
     const char *tempPath = FLASH_SAVE_PATH ".tmp";
     FILE *tempFile = fopen(tempPath, "w+b");
     if (tempFile == NULL)
-        return;
+        return false;
 
-    fwrite(sFlashBuffer, 1, 131072, tempFile);
-    fflush(tempFile);
-    fclose(tempFile);
+    size_t written = fwrite(sFlashBuffer, 1, sizeof(sFlashBuffer), tempFile);
+    int flushRes = fflush(tempFile);
+    int closeRes = fclose(tempFile);
+    if (written != sizeof(sFlashBuffer) || flushRes != 0 || closeRes != 0)
+    {
+        remove(tempPath);
+        return false;
+    }
 
     remove(FLASH_SAVE_PATH);
-    rename(tempPath, FLASH_SAVE_PATH);
+    if (rename(tempPath, FLASH_SAVE_PATH) != 0)
+        return false;
+
+    sFlashDirty = false;
+    return true;
 }
 
 static u16 FlashEraseChip(void)
 {
     memset(sFlashBuffer, 0xFF, 131072);
-    FlashStoreToFile();
+    sFlashDirty = true;
     return 0;
 }
 
@@ -76,7 +89,7 @@ static u16 FlashEraseSector(u16 sectorNum)
     if (sectorNum >= 32)
         return 1;
     memset(sFlashBuffer + (sectorNum << 12), 0xFF, 4096);
-    FlashStoreToFile();
+    sFlashDirty = true;
     return 0;
 }
 
@@ -86,7 +99,7 @@ static u16 FlashProgramByte(u16 sectorNum, u32 offset, u8 data)
     if (address >= 131072)
         return 1;
     sFlashBuffer[address] = data;
-    FlashStoreToFile();
+    sFlashDirty = true;
     return 0;
 }
 
@@ -95,7 +108,7 @@ static u16 FlashProgramSector(u16 sectorNum, u8 *src)
     if (sectorNum >= 32)
         return 1;
     memcpy(sFlashBuffer + (sectorNum << 12), src, 4096);
-    FlashStoreToFile();
+    sFlashDirty = true;
     return 0;
 }
 
@@ -171,6 +184,12 @@ u16 SetFlashTimerIntr(u8 timer, void (**intrFunc)(void))
 void RegisterRamReset(u32 resetFlags)
 {
     (void)resetFlags;
+}
+
+void Platform_FlushSaveIfDirty(void)
+{
+    if (sFlashDirty)
+        FlashStoreToFile();
 }
 
 void Platform_StoreSaveFile(void)

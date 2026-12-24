@@ -3,6 +3,7 @@
 #include <stdbool.h>
 #include <stdlib.h>
 #include "global.h"
+#include "platform.h"
 #include "platform/dma.h"
 #include "platform/system.h"
 #include "main.h"
@@ -104,6 +105,7 @@ void VBlankIntrWait(void)
     ProcessEvents();
     if (!isRunning)
     {
+        Platform_FlushSaveIfDirty();
         if (sAudioDevice != 0)
             SDL_CloseAudioDevice(sAudioDevice);
         SDL_DestroyTexture(sdlTexture);
@@ -134,6 +136,7 @@ void VBlankIntrWait(void)
             SDL_Delay(16 - elapsed);
         sLastVBlankTicks = SDL_GetTicks();
     }
+    Platform_FlushSaveIfDirty();
 }
 
 void Platform_QueueAudio(float *audioBuffer, s32 byteCount)
@@ -216,6 +219,7 @@ int main(void)
     SDL_DestroyTexture(sdlTexture);
     SDL_DestroyRenderer(sdlRenderer);
     SDL_DestroyWindow(sdlWindow);
+    Platform_FlushSaveIfDirty();
     SDL_Quit();
     return 0;
 }
