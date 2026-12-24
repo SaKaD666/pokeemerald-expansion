@@ -15,21 +15,41 @@ layout(push_constant) uniform PresentParams
     float saturation;
     float gamma;
     float warmth;
+    ivec2 vpOrigin;
+    uint  intScale;
+    uint  _pad;
 } pc;
 
 void main()
 {
-    vec2  tileCoord = vUV * pc.frameSize;
-    ivec2 maxCoord  = max(ivec2(pc.frameSize) - ivec2(1), ivec2(0));
-    ivec2 texel     = clamp(ivec2(tileCoord), ivec2(0), maxCoord);
+    ivec2 maxCoord = max(ivec2(pc.frameSize) - ivec2(1), ivec2(0));
+    vec3 color;
+    vec3 rgb;
 
-    vec3 color = texelFetch(uFrameTex, texel, 0).rgb;
-    vec3 rgb   = color;
-
-    if (pc.lcdStrength > 0.0)
+    if (pc.intScale > 0u)
     {
-        vec3 mask = texture(uLcdTile, tileCoord).rgb;
-        rgb = mix(color, color * mask, pc.lcdStrength);
+        int scale = int(pc.intScale);
+        ivec2 localPx = max(ivec2(gl_FragCoord.xy) - pc.vpOrigin, ivec2(0));
+        ivec2 texel   = clamp(localPx / scale, ivec2(0), maxCoord);
+
+        color = texelFetch(uFrameTex, texel, 0).rgb;
+        rgb   = color;
+
+        if (pc.lcdStrength > 0.0)
+        {
+            ivec2 subPx   = localPx - (localPx / scale) * scale;
+            ivec2 tileMax = max(textureSize(uLcdTile, 0) - ivec2(1), ivec2(0));
+            vec3 mask     = texelFetch(uLcdTile, clamp(subPx, ivec2(0), tileMax), 0).rgb;
+            rgb = mix(color, color * mask, pc.lcdStrength);
+        }
+    }
+    else
+    {
+        vec2  tileCoord = vUV * pc.frameSize;
+        ivec2 texel     = clamp(ivec2(tileCoord), ivec2(0), maxCoord);
+
+        color = texelFetch(uFrameTex, texel, 0).rgb;
+        rgb   = color;
     }
 
     if (pc.gamma != 1.0)

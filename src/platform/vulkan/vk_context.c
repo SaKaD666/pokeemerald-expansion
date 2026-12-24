@@ -21,14 +21,18 @@
 
 struct PresentPushConstants
 {
-    float frameW;
-    float frameH;
-    float lcdStrength;
-    float brightness;
-    float contrast;
-    float saturation;
-    float gamma;
-    float warmth;
+    float    frameW;
+    float    frameH;
+    float    lcdStrength;
+    float    brightness;
+    float    contrast;
+    float    saturation;
+    float    gamma;
+    float    warmth;
+    int32_t  vpOriginX;
+    int32_t  vpOriginY;
+    uint32_t intScale;
+    uint32_t _pad;
 };
 
 struct VkContext
@@ -1506,36 +1510,46 @@ static uint32_t ComputeAspectViewport(VkExtent2D ext, u32 srcW, u32 srcH, VkView
     u32 scaleY = ext.height / srcH;
     u32 intScale = scaleX < scaleY ? scaleX : scaleY;
 
-    float vpW, vpH;
     if (intScale >= 1)
     {
-        vpW = (float)(srcW * intScale);
-        vpH = (float)(srcH * intScale);
+        uint32_t vpW = srcW * intScale;
+        uint32_t vpH = srcH * intScale;
+        uint32_t vpX = (ext.width - vpW) / 2u;
+        uint32_t vpY = (ext.height - vpH) / 2u;
+
+        *vp = (VkViewport){
+            .x = (float)vpX,
+            .y = (float)vpY,
+            .width = (float)vpW,
+            .height = (float)vpH,
+            .minDepth = 0.0f,
+            .maxDepth = 1.0f,
+        };
+        *scissor = (VkRect2D){ { (int32_t)vpX, (int32_t)vpY }, { vpW, vpH } };
+        return intScale;
     }
-    else
+
+    float sw = (float)ext.width;
+    float sh = (float)ext.height;
+    float aspect = (float)srcW / (float)srcH;
+    float vpW = sw;
+    float vpH = sw / aspect;
+    if (vpH > sh)
     {
-        float sw = (float)ext.width;
-        float sh = (float)ext.height;
-        float aspect = (float)srcW / (float)srcH;
-        vpW = sw;
-        vpH = sw / aspect;
-        if (vpH > sh)
-        {
-            vpH = sh;
-            vpW = sh * aspect;
-        }
+        vpH = sh;
+        vpW = sh * aspect;
     }
 
     *vp = (VkViewport){
-        .x = ((float)ext.width - vpW) * 0.5f,
-        .y = ((float)ext.height - vpH) * 0.5f,
+        .x = floorf((sw - vpW) * 0.5f),
+        .y = floorf((sh - vpH) * 0.5f),
         .width = vpW,
         .height = vpH,
         .minDepth = 0.0f,
         .maxDepth = 1.0f,
     };
     *scissor = (VkRect2D){ { 0, 0 }, ext };
-    return intScale;
+    return 0;
 }
 
 bool Video_Init(void)
@@ -1623,6 +1637,10 @@ static void RecordPresentPass(VkCommandBuffer cmd, u32 imageIndex, u32 width, u3
         .saturation = sLcdParams.saturation,
         .gamma = sLcdParams.gamma,
         .warmth = sLcdParams.warmth,
+        .vpOriginX = (int32_t)viewport.x,
+        .vpOriginY = (int32_t)viewport.y,
+        .intScale = intScale,
+        ._pad = 0u,
     };
     vkCmdPushConstants(cmd, sVk.pipelineLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(pc), &pc);
     vkCmdDraw(cmd, 3, 1, 0, 0);
