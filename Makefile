@@ -37,6 +37,9 @@ else
 endif
 TARGET_OS   ?= LINUX
 TILE_RENDERER ?= RENDERER_EASY_DRAW
+ASAN          ?= 0
+EXTRA_CFLAGS  ?=
+EXTRA_LDFLAGS ?=
 
 ifeq ($(PORTABLE),1)
 MODERN := 1
@@ -177,17 +180,6 @@ TEST_BUILDDIR = $(OBJ_DIR)/$(TEST_SUBDIR)
 SHELL := bash -o pipefail
 
 # Set flags for tools
-IS64BIT ?= 0
-ifeq ($(IS64BIT),1)
-  BIT_WIDTH := 64
-  PORTABLE_DIR := portable64
-  CFLAGS64 := -m64 -DVER_64BIT
-else
-  BIT_WIDTH := 32
-  PORTABLE_DIR := portable
-  CFLAGS64 := -m32
-endif
-
 ifeq ($(PORTABLE),1)
 ASFLAGS := --$(BIT_WIDTH) --divide --defsym MODERN=1 --defsym PORTABLE=1 --defsym UBFIX=1 --defsym VER_64BIT=$(IS64BIT) --defsym $(GAME_VERSION)=1
 GAS_I386_SED := sed -E -e 's/^@.*$$//g' -e 's/([^\\])@.*$$/\1/g' -e 's/(^|[[:space:]])\.align[[:space:]]+([0-9]+)[[:space:]]*,[[:space:]]*([^[:space:]@]+)/\1.p2align \2, \3/g' -e 's/(^|[[:space:]])\.align[[:space:]]+([0-9]+)/\1.p2align \2/g' -e 's/(^|[^[:alnum:]_.])\.word([^[:alnum:]_]|$$)/\1.long\2/g' -e 's/(^|[^[:alnum:]_.])\.hword([^[:alnum:]_]|$$)/\1.short\2/g' -e 's/(^|[^[:alnum:]_.])\.4byte([^[:alnum:]_]|$$)/\1.int\2/g' -e 's/(^|[^[:alnum:]_.])\.2byte([^[:alnum:]_]|$$)/\1.short\2/g' -e 's/,[[:space:]]*%progbits//g'
@@ -206,7 +198,24 @@ O_LEVEL ?= 2
 endif
 CPPFLAGS := $(INCLUDE_CPP_ARGS) -Wno-trigraphs -DMODERN=1 -DTESTING=$(TEST) -D$(GAME_VERSION) -std=gnu17
 ifeq ($(PORTABLE),1)
-  CPPFLAGS += -DPORTABLE -DNONMATCHING -DUBFIX -DMODERN=1 -DPLATFORM_SDL2 -D$(TILE_RENDERER) -DTARGET_OS_LINUX -DNDEBUG $(shell pkg-config --cflags sdl2)
+  SDL2_CFLAGS := $(shell pkg-config --cflags sdl2)
+  SDL2_LIBS := $(shell pkg-config --libs sdl2)
+  PORTABLE_CC := gcc
+  PORTABLE_CPP := cpp -m$(BIT_WIDTH)
+  PORTABLE_AS := as
+  PORTABLE_LTO_FLAGS := $(if $(filter-out 0,$(LTO)),-flto=auto)
+ifeq ($(ASAN),1)
+  PORTABLE_ASAN_CFLAGS := -fsanitize=address,undefined -fno-omit-frame-pointer
+  PORTABLE_ASAN_LDFLAGS := -fsanitize=address,undefined
+else
+  PORTABLE_ASAN_CFLAGS :=
+  PORTABLE_ASAN_LDFLAGS :=
+endif
+  PORTABLE_CFLAGS := $(CFLAGS64) -g -fno-strict-aliasing -fwrapv -O$(O_LEVEL) -std=gnu17 -Wall $(PORTABLE_LTO_FLAGS) $(PORTABLE_ASAN_CFLAGS) $(SDL2_CFLAGS) $(EXTRA_CFLAGS)
+  PORTABLE_LDFLAGS := $(CFLAGS64) $(if $(filter 1,$(IS64BIT)),-no-pie) $(PORTABLE_LTO_FLAGS) $(PORTABLE_ASAN_LDFLAGS) $(EXTRA_LDFLAGS)
+  PORTABLE_LIBS := $(SDL2_LIBS) -lm
+  PORTABLE_PLATFORM_CPPFLAGS := -iquote include -DPORTABLE -DPLATFORM_SDL2 -D$(TILE_RENDERER) -D$(GAME_VERSION) -DTARGET_OS_LINUX
+  CPPFLAGS += -DPORTABLE -DNONMATCHING -DUBFIX -DMODERN=1 -DPLATFORM_SDL2 -D$(TILE_RENDERER) -DTARGET_OS_LINUX -DNDEBUG $(SDL2_CFLAGS)
   ifeq ($(IS64BIT),1)
     CPPFLAGS += -DVER_64BIT
   endif
@@ -220,8 +229,9 @@ endif
 ARMCC := $(PREFIX)gcc
 PATH_ARMCC := PATH="$(PATH)" $(ARMCC)
 ifeq ($(PORTABLE),1)
-  CPP := cpp -m$(BIT_WIDTH)
-  CC1 := gcc -m$(BIT_WIDTH)
+  CPP := $(PORTABLE_CPP)
+  AS := $(PORTABLE_AS)
+  CC1 := $(PORTABLE_CC) -m$(BIT_WIDTH)
 else
   CC1 := $(shell $(PATH_ARMCC) --print-prog-name=cc1) -quiet
 endif
@@ -229,13 +239,15 @@ endif
 ifneq ($(PORTABLE),1)
   override CFLAGS += -mthumb -mthumb-interwork -O$(O_LEVEL) -mabi=apcs-gnu -mtune=arm7tdmi -march=armv4t -Wimplicit-fallthrough -Wno-pointer-to-int-cast -std=gnu17 -Werror -Wall -Wno-strict-aliasing -Wno-attribute-alias -Woverride-init -Wnonnull -Wenum-conversion
 else
-  override CFLAGS += $(CFLAGS64) -fno-strict-aliasing -fwrapv -O$(O_LEVEL) -std=gnu17 -Wall $(shell pkg-config --cflags sdl2)
+  override CFLAGS += $(CFLAGS64) -fno-strict-aliasing -fwrapv -O$(O_LEVEL) -std=gnu17 -Wall $(SDL2_CFLAGS)
 endif
 
+ifneq ($(PORTABLE),1)
 ifneq ($(LTO),0)
   ifneq ($(TEST),1)
     override CFLAGS += -flto=auto -fno-fat-lto-objects -fno-asynchronous-unwind-tables -ffunction-sections -fdata-sections
   endif
+endif
 endif
 
 ifeq ($(ANALYZE),1)
@@ -286,7 +298,7 @@ include make_tools.mk
 portable-object:
 	@if test -z "$(SRC)"; then echo "Usage: make PORTABLE=1 portable-object SRC=src/foo.c"; exit 2; fi
 	@mkdir -p build/$(PORTABLE_DIR)/$(dir $(SRC)) build/$(PORTABLE_DIR)/assets
-	$(CPP) $(CPPFLAGS) $(SRC) | $(PREPROC) -i -g build/$(PORTABLE_DIR)/assets $(SRC) charmap.txt | gcc $(CFLAGS64) -g -fno-strict-aliasing -fwrapv -O$(O_LEVEL) -std=gnu17 -Wall $(shell pkg-config --cflags sdl2) -x c -c - -o build/$(PORTABLE_DIR)/$(SRC:.c=.o)
+	$(CPP) $(CPPFLAGS) $(SRC) | $(PREPROC) -i -g build/$(PORTABLE_DIR)/assets $(SRC) charmap.txt | $(PORTABLE_CC) $(PORTABLE_CFLAGS) -x c -c - -o build/$(PORTABLE_DIR)/$(SRC:.c=.o)
 
 portable-asm:
 	@if test -z "$(SRC)"; then echo "Usage: make PORTABLE=1 portable-asm SRC=data/foo.s"; exit 2; fi
@@ -579,13 +591,13 @@ $(RENDERER_STAMP): FORCE
 $(C_BUILDDIR)/platform/%.o: $(C_SUBDIR)/platform/%.c $(RENDERER_STAMP)
 ifeq ($(PORTABLE),1)
 	@mkdir -p $(dir $@)
-	gcc $(CFLAGS64) -g -fno-strict-aliasing -fwrapv -O$(O_LEVEL) -std=gnu17 -Wall -iquote include -DPORTABLE -DPLATFORM_SDL2 -D$(TILE_RENDERER) -D$(GAME_VERSION) $(shell pkg-config --cflags sdl2) -c $< -o $@
+	$(PORTABLE_CC) $(PORTABLE_PLATFORM_CPPFLAGS) $(PORTABLE_CFLAGS) -c $< -o $@
 endif
 
 $(C_BUILDDIR)/%.o: $(C_SUBDIR)/%.c
 ifeq ($(PORTABLE),1)
 	@mkdir -p $(dir $@)
-	$(CPP) $(CPPFLAGS) $< | $(PREPROC) -i -g $(ASSETS_DIR_NAME) $< charmap.txt | sed -E 's/,%progbits,[0-9]+ *@/ /g;s/@.*$$//' | gcc $(CFLAGS64) -g -fno-strict-aliasing -fwrapv -O$(O_LEVEL) -std=gnu17 -Wall $(shell pkg-config --cflags sdl2) -x c -c - -o $@
+	$(CPP) $(CPPFLAGS) $< | $(PREPROC) -i -g $(ASSETS_DIR_NAME) $< charmap.txt | sed -E 's/,%progbits,[0-9]+ *@/ /g;s/@.*$$//' | $(PORTABLE_CC) $(PORTABLE_CFLAGS) -x c -c - -o $@
 else ifneq ($(KEEP_TEMPS),1)
 	@echo "$(CC1) <flags> -o $@ $<"
 	@$(CPP) $(CPPFLAGS) $< | $(PREPROC) -i -g $(ASSETS_DIR_NAME) $< charmap.txt | $(CC1) $(CFLAGS) -o - - | cat - <(echo -e ".text\n\t.align\t2, 0") | $(AS) $(ASFLAGS) -o $@ -
@@ -737,7 +749,7 @@ ifeq ($(PORTABLE),1)
 PORTABLE_EXE := build/$(PORTABLE_DIR)/pokeemerald-expansion
 $(PORTABLE_EXE): tools generated $(OBJS)
 	@mkdir -p $(dir $@)
-	gcc $(CFLAGS64) $(if $(filter 1,$(IS64BIT)),-no-pie) -o $@ $(foreach obj,$(OBJS),$(obj)) $(shell pkg-config --libs sdl2) -lm
+	$(PORTABLE_CC) $(PORTABLE_LDFLAGS) -o $@ $(foreach obj,$(OBJS),$(obj)) $(PORTABLE_LIBS)
 portable: $(PORTABLE_EXE)
 .PHONY: portable
 endif
