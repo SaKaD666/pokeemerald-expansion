@@ -82,6 +82,21 @@ static void ProcessEvents(void)
             isRunning = false;
         else if (event.type == SDL_KEYDOWN || event.type == SDL_KEYUP)
         {
+#ifdef VIDEO_BACKEND_VULKAN
+            if (event.type == SDL_KEYDOWN && event.key.repeat == 0)
+            {
+                if (event.key.keysym.sym == SDLK_F2)
+                {
+                    Video_CycleAspectMode();
+                    continue;
+                }
+                if (event.key.keysym.sym == SDLK_F3)
+                {
+                    Video_ToggleLcdFilter();
+                    continue;
+                }
+            }
+#endif
             u16 mask = 0;
             switch (event.key.keysym.scancode)
             {
@@ -203,8 +218,7 @@ int main(void)
 
 #ifdef VIDEO_BACKEND_VULKAN
     sdlWindow = SDL_CreateWindow("pokeemerald-expansion", SDL_WINDOWPOS_CENTERED,
-                                  SDL_WINDOWPOS_CENTERED, DISPLAY_WIDTH * 3,
-                                  DISPLAY_HEIGHT * 3,
+                                  SDL_WINDOWPOS_CENTERED, 1280, 720,
                                   SDL_WINDOW_SHOWN | SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE);
     if (sdlWindow == NULL)
     {

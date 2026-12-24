@@ -7,6 +7,17 @@
 #include <stdbool.h>
 #include <vulkan/vulkan.h>
 
+enum VideoAspectMode
+{
+    VIDEO_ASPECT_AUTO = 0,
+    VIDEO_ASPECT_3_2,
+    VIDEO_ASPECT_4_3,
+    VIDEO_ASPECT_8_7,
+    VIDEO_ASPECT_16_10,
+    VIDEO_ASPECT_16_9,
+    VIDEO_ASPECT_COUNT
+};
+
 struct LcdShaderParams
 {
     float lcdStrength;
@@ -21,6 +32,12 @@ bool Video_Init(void);
 void Video_PresentRgb555(const u16 *pixels, u32 width, u32 height);
 void Video_PresentPpuFrame(void);
 void Video_Shutdown(void);
+
+void Video_CycleAspectMode(void);
+enum VideoAspectMode Video_GetAspectMode(void);
+const char *Video_GetAspectModeName(enum VideoAspectMode mode);
+void Video_ToggleLcdFilter(void);
+bool Video_IsLcdFilterEnabled(void);
 
 void Video_SetShaderParams(const struct LcdShaderParams *params);
 void Video_GetShaderParams(struct LcdShaderParams *outParams);

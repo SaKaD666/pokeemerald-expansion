@@ -206,6 +206,13 @@ static void UpdateInput(void)
 {
     padUpdate(&sPad);
     u64 held = padGetButtons(&sPad);
+#ifdef VIDEO_BACKEND_VULKAN
+    u64 down = padGetButtonsDown(&sPad);
+    if (down & HidNpadButton_ZL)
+        Video_CycleAspectMode();
+    if (down & HidNpadButton_Y)
+        Video_ToggleLcdFilter();
+#endif
     u16 mask = 0;
 
     if (held & HidNpadButton_A)

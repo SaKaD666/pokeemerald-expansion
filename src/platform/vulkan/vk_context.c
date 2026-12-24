@@ -15,6 +15,9 @@
 #define VK_STAGING_SIZE     ((VkDeviceSize)(VK_FRAME_MAX_W * VK_FRAME_MAX_H * 4))
 #define VK_MAX_EXTENSIONS   16
 #define VK_MAX_SWAP_IMAGES  8
+#define VK_LCD_MIN_SCALE    3
+#define VK_LCD_MAX_SCALE    12
+#define VK_LCD_TILE_COUNT   (VK_LCD_MAX_SCALE - VK_LCD_MIN_SCALE + 1)
 
 struct PresentPushConstants
 {
@@ -57,7 +60,7 @@ struct VkContext
     VkPipelineLayout pipelineLayout;
     VkPipeline pipeline;
     VkDescriptorPool descriptorPool;
-    VkDescriptorSet presentDescSets[2];
+    VkDescriptorSet presentDescSets[VK_LCD_TILE_COUNT];
 
     VkCommandPool commandPool;
     VkCommandBuffer commandBuffers[VK_FRAMES_IN_FLIGHT];
@@ -71,9 +74,9 @@ struct VkContext
     VkSampler frameSampler;
     bool frameImageInReadOnly;
 
-    VkImage lcdTileImages[2];
-    VkDeviceMemory lcdTileMem[2];
-    VkImageView lcdTileViews[2];
+    VkImage lcdTileImages[VK_LCD_TILE_COUNT];
+    VkDeviceMemory lcdTileMem[VK_LCD_TILE_COUNT];
+    VkImageView lcdTileViews[VK_LCD_TILE_COUNT];
     VkSampler lcdTileSampler;
 
     VkBuffer stagingBuffers[VK_FRAMES_IN_FLIGHT];
@@ -87,8 +90,48 @@ struct VkContext
 
 static struct VkContext sVk;
 static struct LcdShaderParams sLcdParams = { 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 0.0f };
+static enum VideoAspectMode sAspectMode = VIDEO_ASPECT_AUTO;
+static bool sLcdFilterEnabled = true;
 static u32 sRgb555ToRgba8888[32768];
 static bool sLutInit = false;
+
+static const char *const sAspectModeNames[VIDEO_ASPECT_COUNT] = {
+    "Auto",
+    "3:2",
+    "4:3",
+    "8:7",
+    "16:10",
+    "16:9",
+};
+
+void Video_CycleAspectMode(void)
+{
+    sAspectMode = (enum VideoAspectMode)((sAspectMode + 1) % VIDEO_ASPECT_COUNT);
+    fprintf(stderr, "Video: aspect=%s\n", Video_GetAspectModeName(sAspectMode));
+}
+
+enum VideoAspectMode Video_GetAspectMode(void)
+{
+    return sAspectMode;
+}
+
+const char *Video_GetAspectModeName(enum VideoAspectMode mode)
+{
+    if (mode < 0 || mode >= VIDEO_ASPECT_COUNT)
+        return "Auto";
+    return sAspectModeNames[mode];
+}
+
+void Video_ToggleLcdFilter(void)
+{
+    sLcdFilterEnabled = !sLcdFilterEnabled;
+    fprintf(stderr, "Video: lcd=%s\n", sLcdFilterEnabled ? "ON" : "OFF");
+}
+
+bool Video_IsLcdFilterEnabled(void)
+{
+    return sLcdFilterEnabled;
+}
 
 void Video_SetShaderParams(const struct LcdShaderParams *params)
 {
@@ -124,6 +167,11 @@ static double SmoothStep(double e0, double e1, double x)
 
 static void BuildLcdTile2D(int scale, float *tile)
 {
+    if (scale < VK_LCD_MIN_SCALE)
+        scale = VK_LCD_MIN_SCALE;
+    if (scale > VK_LCD_MAX_SCALE)
+        scale = VK_LCD_MAX_SCALE;
+
     const double cfg_grid = 0.30;
     const double cfg_balance = 0.60;
     const double cfg_subpixels = 0.20;
@@ -159,8 +207,8 @@ static void BuildLcdTile2D(int scale, float *tile)
         invSqrtCorr[1] = 1.0 / sqrt(fmax(c_g, 1e-3));
     }
 
-    double mx[6][3];
-    double my[6];
+    double mx[VK_LCD_MAX_SCALE][3];
+    double my[VK_LCD_MAX_SCALE];
     for (int r = 0; r < scale; r++)
     {
         double X = TAU * (double)r / (double)scale;
@@ -909,8 +957,6 @@ static bool CreateFrameResources(void)
 
 static bool CreateLcdTiles(void)
 {
-    static const int kScales[2] = { 4, 6 };
-
     VkSamplerCreateInfo sampInfo = {
         .sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO,
         .magFilter = VK_FILTER_NEAREST,
@@ -928,14 +974,19 @@ static bool CreateLcdTiles(void)
         return false;
     }
 
-    VkBuffer uploadBuf[2] = { VK_NULL_HANDLE, VK_NULL_HANDLE };
-    VkDeviceMemory uploadMem[2] = { VK_NULL_HANDLE, VK_NULL_HANDLE };
-
-    for (u32 i = 0; i < 2; i++)
+    VkBuffer uploadBuf[VK_LCD_TILE_COUNT];
+    VkDeviceMemory uploadMem[VK_LCD_TILE_COUNT];
+    for (u32 i = 0; i < VK_LCD_TILE_COUNT; i++)
     {
-        int scale = kScales[i];
+        uploadBuf[i] = VK_NULL_HANDLE;
+        uploadMem[i] = VK_NULL_HANDLE;
+    }
+
+    for (u32 i = 0; i < VK_LCD_TILE_COUNT; i++)
+    {
+        int scale = VK_LCD_MIN_SCALE + (int)i;
         size_t byteSize = (size_t)(scale * scale * 4) * sizeof(float);
-        float tileData[6 * 6 * 4];
+        float tileData[VK_LCD_MAX_SCALE * VK_LCD_MAX_SCALE * 4];
         BuildLcdTile2D(scale, tileData);
 
         VkImageCreateInfo imgInfo = {
@@ -954,7 +1005,7 @@ static bool CreateLcdTiles(void)
         res = vkCreateImage(sVk.device, &imgInfo, NULL, &sVk.lcdTileImages[i]);
         if (res != VK_SUCCESS)
         {
-            fprintf(stderr, "vk: vkCreateImage(lcdTile) failed (%d)\n", (int)res);
+            fprintf(stderr, "vk: vkCreateImage(lcdTile %d) failed (%d)\n", scale, (int)res);
             goto cleanup_err;
         }
 
@@ -1037,9 +1088,9 @@ static bool CreateLcdTiles(void)
     };
     vkBeginCommandBuffer(cmd, &beginInfo);
 
-    for (u32 i = 0; i < 2; i++)
+    for (u32 i = 0; i < VK_LCD_TILE_COUNT; i++)
     {
-        u32 scale = (u32)kScales[i];
+        u32 scale = (u32)(VK_LCD_MIN_SCALE + (int)i);
         VkImageMemoryBarrier toDst = {
             .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER,
             .srcAccessMask = 0,
@@ -1090,7 +1141,7 @@ static bool CreateLcdTiles(void)
     vkQueueWaitIdle(sVk.graphicsQueue);
     vkFreeCommandBuffers(sVk.device, sVk.commandPool, 1, &cmd);
 
-    for (u32 i = 0; i < 2; i++)
+    for (u32 i = 0; i < VK_LCD_TILE_COUNT; i++)
     {
         vkDestroyBuffer(sVk.device, uploadBuf[i], NULL);
         vkFreeMemory(sVk.device, uploadMem[i], NULL);
@@ -1098,7 +1149,7 @@ static bool CreateLcdTiles(void)
     return true;
 
 cleanup_err:
-    for (u32 i = 0; i < 2; i++)
+    for (u32 i = 0; i < VK_LCD_TILE_COUNT; i++)
     {
         if (uploadBuf[i] != VK_NULL_HANDLE)
             vkDestroyBuffer(sVk.device, uploadBuf[i], NULL);
@@ -1138,11 +1189,11 @@ static bool CreateDescriptors(void)
 
     VkDescriptorPoolSize poolSize = {
         .type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
-        .descriptorCount = 4,
+        .descriptorCount = 2 * VK_LCD_TILE_COUNT,
     };
     VkDescriptorPoolCreateInfo poolInfo = {
         .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO,
-        .maxSets = 2,
+        .maxSets = VK_LCD_TILE_COUNT,
         .poolSizeCount = 1,
         .pPoolSizes = &poolSize,
     };
@@ -1153,11 +1204,14 @@ static bool CreateDescriptors(void)
         return false;
     }
 
-    VkDescriptorSetLayout layouts[2] = { sVk.descriptorSetLayout, sVk.descriptorSetLayout };
+    VkDescriptorSetLayout layouts[VK_LCD_TILE_COUNT];
+    for (u32 i = 0; i < VK_LCD_TILE_COUNT; i++)
+        layouts[i] = sVk.descriptorSetLayout;
+
     VkDescriptorSetAllocateInfo allocInfo = {
         .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO,
         .descriptorPool = sVk.descriptorPool,
-        .descriptorSetCount = 2,
+        .descriptorSetCount = VK_LCD_TILE_COUNT,
         .pSetLayouts = layouts,
     };
     res = vkAllocateDescriptorSets(sVk.device, &allocInfo, sVk.presentDescSets);
@@ -1167,7 +1221,7 @@ static bool CreateDescriptors(void)
         return false;
     }
 
-    for (u32 i = 0; i < 2; i++)
+    for (u32 i = 0; i < VK_LCD_TILE_COUNT; i++)
     {
         VkDescriptorImageInfo frameInfo = {
             .sampler = sVk.frameSampler,
@@ -1378,7 +1432,75 @@ static bool CreateCommandsAndSync(void)
     return true;
 }
 
-static void ComputeAspectViewport(VkExtent2D ext, u32 srcW, u32 srcH, VkViewport *vp, VkRect2D *scissor)
+static void ComputeTargetPpuSize(VkExtent2D ext, enum VideoAspectMode mode, uint32_t *outW, uint32_t *outH, bool *outAllowExtended)
+{
+    if (ext.width == 0 || ext.height == 0)
+    {
+        *outW = 240u;
+        *outH = 160u;
+        *outAllowExtended = false;
+        return;
+    }
+
+    switch (mode)
+    {
+    case VIDEO_ASPECT_3_2:
+        *outW = 240u;
+        *outH = 160u;
+        *outAllowExtended = false;
+        return;
+    case VIDEO_ASPECT_4_3:
+        *outW = 240u;
+        *outH = 180u;
+        *outAllowExtended = true;
+        return;
+    case VIDEO_ASPECT_8_7:
+        *outW = 240u;
+        *outH = 210u;
+        *outAllowExtended = true;
+        return;
+    case VIDEO_ASPECT_16_10:
+        *outW = 256u;
+        *outH = 160u;
+        *outAllowExtended = true;
+        return;
+    case VIDEO_ASPECT_16_9:
+        *outW = 320u;
+        *outH = 180u;
+        *outAllowExtended = true;
+        return;
+    case VIDEO_ASPECT_AUTO:
+    default:
+    {
+        uint32_t kx = ext.width / 240u;
+        uint32_t ky = ext.height / 160u;
+        uint32_t k = kx < ky ? kx : ky;
+        if (k == 0)
+        {
+            *outW = 240u;
+            *outH = 160u;
+            *outAllowExtended = false;
+            return;
+        }
+        uint32_t w = (ext.width / k) & ~1u;
+        uint32_t h = (ext.height / k) & ~1u;
+        if (w < 240u)
+            w = 240u;
+        else if (w > VK_FRAME_MAX_W)
+            w = VK_FRAME_MAX_W;
+        if (h < 160u)
+            h = 160u;
+        else if (h > VK_FRAME_MAX_H)
+            h = VK_FRAME_MAX_H;
+        *outW = w;
+        *outH = h;
+        *outAllowExtended = (w > 240u || h > 160u);
+        return;
+    }
+    }
+}
+
+static uint32_t ComputeAspectViewport(VkExtent2D ext, u32 srcW, u32 srcH, VkViewport *vp, VkRect2D *scissor)
 {
     u32 scaleX = ext.width / srcW;
     u32 scaleY = ext.height / srcH;
@@ -1413,6 +1535,7 @@ static void ComputeAspectViewport(VkExtent2D ext, u32 srcW, u32 srcH, VkViewport
         .maxDepth = 1.0f,
     };
     *scissor = (VkRect2D){ { 0, 0 }, ext };
+    return intScale;
 }
 
 bool Video_Init(void)
@@ -1475,18 +1598,26 @@ static void RecordPresentPass(VkCommandBuffer cmd, u32 imageIndex, u32 width, u3
 
     VkViewport viewport;
     VkRect2D scissor;
-    ComputeAspectViewport(sVk.swapchainExtent, width, height, &viewport, &scissor);
+    uint32_t intScale = ComputeAspectViewport(sVk.swapchainExtent, width, height, &viewport, &scissor);
     vkCmdSetViewport(cmd, 0, 1, &viewport);
     vkCmdSetScissor(cmd, 0, 1, &scissor);
 
-    VkDescriptorSet descSet = (viewport.height >= 900.0f) ? sVk.presentDescSets[1] : sVk.presentDescSets[0];
+    uint32_t descIdx = 0;
+    float lcdStrength = 0.0f;
+    if (sLcdFilterEnabled && intScale >= VK_LCD_MIN_SCALE && intScale <= VK_LCD_MAX_SCALE)
+    {
+        descIdx = intScale - VK_LCD_MIN_SCALE;
+        lcdStrength = sLcdParams.lcdStrength;
+    }
+
+    VkDescriptorSet descSet = sVk.presentDescSets[descIdx];
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, sVk.pipeline);
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, sVk.pipelineLayout, 0, 1, &descSet, 0, NULL);
 
     struct PresentPushConstants pc = {
         .frameW = (float)width,
         .frameH = (float)height,
-        .lcdStrength = sLcdParams.lcdStrength,
+        .lcdStrength = lcdStrength,
         .brightness = sLcdParams.brightness,
         .contrast = sLcdParams.contrast,
         .saturation = sLcdParams.saturation,
@@ -1504,11 +1635,20 @@ void Video_PresentPpuFrame(void)
     if (!sVk.initialized)
         return;
 
-    struct PpuViewport ppuVp;
-    VkPpu_CaptureFrame(&ppuVp);
-
     u32 drawW = 0, drawH = 0;
     Platform_VkGetDrawableSize(&drawW, &drawH);
+    VkExtent2D curExt = {
+        .width = drawW > 0 ? drawW : sVk.swapchainExtent.width,
+        .height = drawH > 0 ? drawH : sVk.swapchainExtent.height,
+    };
+
+    uint32_t targetW = 240u, targetH = 160u;
+    bool allowExtended = false;
+    ComputeTargetPpuSize(curExt, sAspectMode, &targetW, &targetH, &allowExtended);
+
+    struct PpuViewport ppuVp;
+    VkPpu_CaptureFrame(&ppuVp, targetW, targetH, allowExtended);
+
     if (drawW == 0 || drawH == 0)
         return;
     if (sVk.needsRecreate || drawW != sVk.lastDrawableW || drawH != sVk.lastDrawableH)
@@ -1757,7 +1897,7 @@ void Video_Shutdown(void)
         SavePipelineCache();
         DestroySwapchainResources();
 
-        for (u32 i = 0; i < 2; i++)
+        for (u32 i = 0; i < VK_LCD_TILE_COUNT; i++)
         {
             if (sVk.lcdTileViews[i] != VK_NULL_HANDLE)
                 vkDestroyImageView(sVk.device, sVk.lcdTileViews[i], NULL);

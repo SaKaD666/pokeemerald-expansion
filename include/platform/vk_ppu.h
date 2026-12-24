@@ -12,6 +12,9 @@
 #define VK_PPU_GBA_WIDTH        240
 #define VK_PPU_GBA_HEIGHT       160
 
+#define VK_PPU_FLAG_EXTENDED_VIEW (1u << 0)
+#define VK_PPU_FLAG_CLIP_BG0_SAFE (1u << 1)
+
 struct PpuViewport
 {
     uint32_t outW;
@@ -58,7 +61,10 @@ struct PpuScanlineState
 bool VkPpu_Init(VkPhysicalDevice physicalDevice, VkDevice device,
                 VkPipelineCache pipelineCache, VkImageView outStorageView);
 void VkPpu_Shutdown(VkDevice device);
-void VkPpu_CaptureFrame(struct PpuViewport *outViewport);
+bool VkPpu_IsOverworldExtendedEligible(void);
+void VkPpu_CaptureFrame(struct PpuViewport *outViewport,
+                        uint32_t targetW, uint32_t targetH,
+                        bool allowExtended);
 void VkPpu_UploadAndRecord(VkCommandBuffer cmd, uint32_t frameIdx,
                            const struct PpuViewport *viewport);
 

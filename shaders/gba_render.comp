@@ -436,26 +436,47 @@ bool SampleObjWinAt(int sy, int x, int y, uint dispcnt)
     return false;
 }
 
-bool InWindowAxis(int coord, uint bounds)
+const uint PPU_FLAG_EXTENDED_VIEW = 1u << 0;
+const uint PPU_FLAG_CLIP_BG0_SAFE = 1u << 1;
+
+bool InWindowAxis(int coord, uint bounds, int gbaMax, bool isExt)
 {
     int start = int((bounds >> 8) & 0xFFu);
     int end   = int(bounds & 0xFFu);
-    if (start <= end)
+    if (!isExt)
+    {
+        if (start <= end)
+            return coord >= start && coord < end;
+        return coord >= start || coord < end;
+    }
+
+    if (start == end)
+        return false;
+    if (start < end)
+    {
+        if (start == 0 && end >= gbaMax)
+            return true;
+        if (start == 0)
+            return coord < end;
+        if (end >= gbaMax)
+            return coord >= start;
         return coord >= start && coord < end;
-    return coord >= start || coord < end;
+    }
+    return (end > 0 && coord < end) || (start < gbaMax && coord >= start);
 }
 
 uint ComputeWindowMask(int sy, int x, int y, uint dispcnt)
 {
     if ((dispcnt & (7u << 13)) == 0u)
         return 0x3Fu;
+    bool isExt = (vp.flags & PPU_FLAG_EXTENDED_VIEW) != 0u;
     if ((dispcnt & (1u << 13)) != 0u
-        && InWindowAxis(x, scanlines[sy].win0h)
-        && InWindowAxis(y, scanlines[sy].win0v))
+        && InWindowAxis(x, scanlines[sy].win0h, 240, isExt)
+        && InWindowAxis(y, scanlines[sy].win0v, 160, isExt))
         return scanlines[sy].winin & 0x3Fu;
     if ((dispcnt & (1u << 14)) != 0u
-        && InWindowAxis(x, scanlines[sy].win1h)
-        && InWindowAxis(y, scanlines[sy].win1v))
+        && InWindowAxis(x, scanlines[sy].win1h, 240, isExt)
+        && InWindowAxis(y, scanlines[sy].win1v, 160, isExt))
         return (scanlines[sy].winin >> 8) & 0x3Fu;
     if (SampleObjWinAt(sy, x, y, dispcnt))
         return (scanlines[sy].winout >> 8) & 0x3Fu;
@@ -679,6 +700,9 @@ void main()
         {
             int bg = findLSB(bgMask);
             bgMask &= bgMask - 1u;
+            if (bg == 0 && (vp.flags & PPU_FLAG_CLIP_BG0_SAFE) != 0u
+                && (gx < 0 || gx >= 240 || gy < 0 || gy >= 160))
+                continue;
             uint cnt = (bg == 0) ? bgcnt0 : ((bg == 1) ? bgcnt1 : ((bg == 2) ? bgcnt2 : bgcnt3));
 
             int bgX = gx;

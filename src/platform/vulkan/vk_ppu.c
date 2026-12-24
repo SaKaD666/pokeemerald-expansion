@@ -5,6 +5,7 @@
 #include <string.h>
 #include "global.h"
 #include "main.h"
+#include "overworld.h"
 #include "platform/dma.h"
 #include "platform/vk_ppu.h"
 #include "gba_render.comp.spv.h"
@@ -337,7 +338,17 @@ static void CaptureScanlineState(struct PpuScanlineState *out,
     out->backdropColor = (*(const uint16_t *)(uintptr_t)PLTT) & 0x7FFFu;
 }
 
-void VkPpu_CaptureFrame(struct PpuViewport *outViewport)
+bool VkPpu_IsOverworldExtendedEligible(void)
+{
+    uint32_t dispcnt = REG_DISPCNT;
+    return gMain.callback2 == CB2_Overworld
+        && (dispcnt & 7u) == 0u
+        && (dispcnt & DISPCNT_FORCED_BLANK) == 0u;
+}
+
+void VkPpu_CaptureFrame(struct PpuViewport *outViewport,
+                        uint32_t targetW, uint32_t targetH,
+                        bool allowExtended)
 {
     uint32_t lastBg2X = REG_BG2X;
     uint32_t lastBg2Y = REG_BG2Y;
@@ -384,14 +395,47 @@ void VkPpu_CaptureFrame(struct PpuViewport *outViewport)
 
     if (outViewport != NULL)
     {
-        outViewport->outW          = VK_PPU_GBA_WIDTH;
-        outViewport->outH          = VK_PPU_GBA_HEIGHT;
-        outViewport->safeOffsetX   = 0;
-        outViewport->safeOffsetY   = 0;
-        outViewport->scanlineCount = VK_PPU_GBA_HEIGHT;
-        outViewport->extendedMask  = 0;
-        outViewport->flags         = 0;
-        outViewport->pad           = 0;
+        uint32_t dispcnt0 = sScanlineSnapshot[0].dispcnt;
+        bool eligible = gMain.callback2 == CB2_Overworld
+            && (dispcnt0 & 7u) == 0u
+            && (dispcnt0 & DISPCNT_FORCED_BLANK) == 0u;
+        bool useExt = allowExtended
+            && (targetW > VK_PPU_GBA_WIDTH || targetH > VK_PPU_GBA_HEIGHT)
+            && eligible;
+
+        if (useExt)
+        {
+            if (targetW < VK_PPU_GBA_WIDTH)
+                targetW = VK_PPU_GBA_WIDTH;
+            else if (targetW > 512u)
+                targetW = 512u;
+            if (targetH < VK_PPU_GBA_HEIGHT)
+                targetH = VK_PPU_GBA_HEIGHT;
+            else if (targetH > VK_PPU_MAX_SCANLINES)
+                targetH = VK_PPU_MAX_SCANLINES;
+            targetW &= ~1u;
+            targetH &= ~1u;
+
+            outViewport->outW          = targetW;
+            outViewport->outH          = targetH;
+            outViewport->safeOffsetX   = (int32_t)((targetW - VK_PPU_GBA_WIDTH) / 2u);
+            outViewport->safeOffsetY   = (int32_t)((targetH - VK_PPU_GBA_HEIGHT) / 2u);
+            outViewport->scanlineCount = VK_PPU_GBA_HEIGHT;
+            outViewport->extendedMask  = 0u;
+            outViewport->flags         = VK_PPU_FLAG_EXTENDED_VIEW | VK_PPU_FLAG_CLIP_BG0_SAFE;
+            outViewport->pad           = 0u;
+        }
+        else
+        {
+            outViewport->outW          = VK_PPU_GBA_WIDTH;
+            outViewport->outH          = VK_PPU_GBA_HEIGHT;
+            outViewport->safeOffsetX   = 0;
+            outViewport->safeOffsetY   = 0;
+            outViewport->scanlineCount = VK_PPU_GBA_HEIGHT;
+            outViewport->extendedMask  = 0u;
+            outViewport->flags         = 0u;
+            outViewport->pad           = 0u;
+        }
     }
 }
 
