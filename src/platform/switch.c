@@ -1,5 +1,11 @@
 #ifdef TARGET_OS_SWITCH
 #include <switch.h>
+#ifdef VIDEO_BACKEND_VULKAN
+#include <errno.h>
+#include <sys/stat.h>
+#define VK_USE_PLATFORM_VI_NN
+#include <vulkan/vulkan.h>
+#endif
 #include <malloc.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -9,6 +15,7 @@
 #include "platform.h"
 #include "platform/dma.h"
 #include "platform/system.h"
+#include "platform/video.h"
 #include "main.h"
 #include "platform/framedraw.h"
 #include "cgb_audio.h"
@@ -25,15 +32,19 @@
 #define AUDIO_BUF_SIZE        0x1000
 #define AUDIO_BUF_MAX_FRAMES  (AUDIO_BUF_SIZE / (2 * (s32)sizeof(s16)))
 
+#ifndef VIDEO_BACKEND_VULKAN
 static Framebuffer sFb;
 static bool sFbInit = false;
+static u32 sRgb555ToRgba8888[32768];
+#else
+static bool sVkInit = false;
+#endif
 static bool sAudioInit = false;
 static PadState sPad;
 static u16 sKeys = 0;
 static bool sTurbo = false;
 static u32 sTurboFrame = 0;
 
-static u32 sRgb555ToRgba8888[32768];
 static uint16_t sFrameBuffer[DISPLAY_WIDTH * DISPLAY_HEIGHT];
 
 static AudioOutBuffer sAudioOutBufs[AUDIO_BUF_COUNT];
@@ -45,6 +56,58 @@ extern void DrawFrame(uint16_t *pixels);
 extern IntrFunc gIntrTable[];
 extern void m4aSoundVSync(void);
 
+#ifdef VIDEO_BACKEND_VULKAN
+bool Platform_VkGetRequiredExtensions(u32 *count, const char **outExtensions)
+{
+    static const char *const kExts[2] = {
+        VK_KHR_SURFACE_EXTENSION_NAME,
+        VK_NN_VI_SURFACE_EXTENSION_NAME,
+    };
+    *count = 2;
+    if (outExtensions != NULL)
+    {
+        outExtensions[0] = kExts[0];
+        outExtensions[1] = kExts[1];
+    }
+    return true;
+}
+
+VkResult Platform_VkCreateSurface(VkInstance instance, VkSurfaceKHR *outSurface)
+{
+    PFN_vkCreateViSurfaceNN createViSurfaceNN =
+        (PFN_vkCreateViSurfaceNN)vkGetInstanceProcAddr(instance, "vkCreateViSurfaceNN");
+    if (createViSurfaceNN == NULL)
+        return VK_ERROR_EXTENSION_NOT_PRESENT;
+
+    VkViSurfaceCreateInfoNN ci = {
+        .sType = VK_STRUCTURE_TYPE_VI_SURFACE_CREATE_INFO_NN,
+        .window = nwindowGetDefault(),
+    };
+    return createViSurfaceNN(instance, &ci, NULL, outSurface);
+}
+
+void Platform_VkGetDrawableSize(u32 *outWidth, u32 *outHeight)
+{
+    u32 w = 0, h = 0;
+    if (R_SUCCEEDED(nwindowGetDimensions(nwindowGetDefault(), &w, &h)) && w > 0 && h > 0)
+    {
+        *outWidth = w;
+        *outHeight = h;
+    }
+    else
+    {
+        *outWidth = SWITCH_FB_WIDTH;
+        *outHeight = SWITCH_FB_HEIGHT;
+    }
+}
+
+const char *Platform_VkGetCachePath(void)
+{
+    mkdir("sdmc:/switch", 0777);
+    mkdir("sdmc:/switch/pokeemerald-expansion", 0777);
+    return "sdmc:/switch/pokeemerald-expansion/vk_pipeline.cache";
+}
+#else
 static void InitColorLut(void)
 {
     for (u32 c = 0; c < 32768; c++)
@@ -72,6 +135,7 @@ static void ClearFramebuffers(void)
         }
     }
 }
+#endif
 
 static void SwitchShutdown(void)
 {
@@ -88,13 +152,22 @@ static void SwitchShutdown(void)
         sAudioPcmBufs[i] = NULL;
         sAudioInFlight[i] = false;
     }
+#ifdef VIDEO_BACKEND_VULKAN
+    if (sVkInit)
+    {
+        Video_Shutdown();
+        sVkInit = false;
+    }
+#else
     if (sFbInit)
     {
         framebufferClose(&sFb);
         sFbInit = false;
     }
+#endif
 }
 
+#ifndef VIDEO_BACKEND_VULKAN
 static void PresentFrame(void)
 {
     u32 stride = 0;
@@ -128,6 +201,7 @@ static void PresentFrame(void)
 
     framebufferEnd(&sFb);
 }
+#endif
 
 static void UpdateInput(void)
 {
@@ -190,7 +264,11 @@ void VBlankIntrWait(void)
         m4aSoundVSync();
         memset(sFrameBuffer, 0, sizeof(sFrameBuffer));
         DrawFrame(sFrameBuffer);
+#ifdef VIDEO_BACKEND_VULKAN
+        Video_PresentRgb555(sFrameBuffer, DISPLAY_WIDTH, DISPLAY_HEIGHT);
+#else
         PresentFrame();
+#endif
     }
 }
 
@@ -292,6 +370,11 @@ int main(int argc, char *argv[])
     (void)argc;
     (void)argv;
 
+#ifdef VIDEO_BACKEND_VULKAN
+    if (!Video_Init())
+        return 1;
+    sVkInit = true;
+#else
     InitColorLut();
 
     NWindow *win = nwindowGetDefault();
@@ -300,6 +383,7 @@ int main(int argc, char *argv[])
     sFbInit = true;
     framebufferMakeLinear(&sFb);
     ClearFramebuffers();
+#endif
 
     padConfigureInput(1, HidNpadStyleSet_NpadStandard);
     padInitializeDefault(&sPad);

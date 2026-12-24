@@ -1,18 +1,24 @@
 #ifdef PLATFORM_SDL2
 #include <SDL2/SDL.h>
+#ifdef VIDEO_BACKEND_VULKAN
+#include <SDL2/SDL_vulkan.h>
+#endif
 #include <stdbool.h>
 #include <stdlib.h>
 #include "global.h"
 #include "platform.h"
 #include "platform/dma.h"
 #include "platform/system.h"
+#include "platform/video.h"
 #include "main.h"
 #include "platform/framedraw.h"
 #include "cgb_audio.h"
 
 static SDL_Window *sdlWindow;
+#ifndef VIDEO_BACKEND_VULKAN
 static SDL_Renderer *sdlRenderer;
 static SDL_Texture *sdlTexture;
+#endif
 static u16 sKeys;
 static bool isRunning = true;
 static bool sTurbo = false;
@@ -26,6 +32,32 @@ extern void DrawFrame(uint16_t *pixels);
 extern IntrFunc gIntrTable[];
 extern void m4aSoundVSync(void);
 
+#ifdef VIDEO_BACKEND_VULKAN
+bool Platform_VkGetRequiredExtensions(u32 *count, const char **outExtensions)
+{
+    return SDL_Vulkan_GetInstanceExtensions(sdlWindow, count, outExtensions) == SDL_TRUE;
+}
+
+VkResult Platform_VkCreateSurface(VkInstance instance, VkSurfaceKHR *outSurface)
+{
+    if (SDL_Vulkan_CreateSurface(sdlWindow, instance, outSurface) != SDL_TRUE)
+        return VK_ERROR_SURFACE_LOST_KHR;
+    return VK_SUCCESS;
+}
+
+void Platform_VkGetDrawableSize(u32 *outWidth, u32 *outHeight)
+{
+    int w = 0, h = 0;
+    SDL_Vulkan_GetDrawableSize(sdlWindow, &w, &h);
+    *outWidth = w > 0 ? (u32)w : 0;
+    *outHeight = h > 0 ? (u32)h : 0;
+}
+
+const char *Platform_VkGetCachePath(void)
+{
+    return "vk_pipeline.cache";
+}
+#else
 void VDraw(SDL_Texture *texture)
 {
     static uint16_t image[DISPLAY_WIDTH * DISPLAY_HEIGHT];
@@ -33,6 +65,7 @@ void VDraw(SDL_Texture *texture)
     DrawFrame(image);
     SDL_UpdateTexture(texture, NULL, image, DISPLAY_WIDTH * sizeof(Uint16));
 }
+#endif
 
 u16 Platform_GetKeyInput(void)
 {
@@ -108,8 +141,12 @@ void VBlankIntrWait(void)
         Platform_FlushSaveIfDirty();
         if (sAudioDevice != 0)
             SDL_CloseAudioDevice(sAudioDevice);
+#ifdef VIDEO_BACKEND_VULKAN
+        Video_Shutdown();
+#else
         SDL_DestroyTexture(sdlTexture);
         SDL_DestroyRenderer(sdlRenderer);
+#endif
         SDL_DestroyWindow(sdlWindow);
         SDL_Quit();
         exit(EXIT_SUCCESS);
@@ -118,6 +155,16 @@ void VBlankIntrWait(void)
     REG_VCOUNT = 161;
     sTurboFrame++;
     RunDMAsAndVBlank();
+#ifdef VIDEO_BACKEND_VULKAN
+    if (Platform_ShouldRunAudio())
+    {
+        static uint16_t image[DISPLAY_WIDTH * DISPLAY_HEIGHT];
+        m4aSoundVSync();
+        memset(image, 0, sizeof(image));
+        DrawFrame(image);
+        Video_PresentRgb555(image, DISPLAY_WIDTH, DISPLAY_HEIGHT);
+    }
+#else
     if (Platform_ShouldRunAudio())
         m4aSoundVSync();
     VDraw(sdlTexture);
@@ -127,6 +174,7 @@ void VBlankIntrWait(void)
         SDL_RenderCopy(sdlRenderer, sdlTexture, NULL, NULL);
         SDL_RenderPresent(sdlRenderer);
     }
+#endif
 
     if (!sTurbo)
     {
@@ -156,6 +204,24 @@ int main(void)
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO) < 0)
         return 1;
 
+#ifdef VIDEO_BACKEND_VULKAN
+    sdlWindow = SDL_CreateWindow("pokeemerald-expansion", SDL_WINDOWPOS_CENTERED,
+                                  SDL_WINDOWPOS_CENTERED, DISPLAY_WIDTH * 3,
+                                  DISPLAY_HEIGHT * 3,
+                                  SDL_WINDOW_SHOWN | SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE);
+    if (sdlWindow == NULL)
+    {
+        fprintf(stderr, "SDL_CreateWindow(Vulkan) failed: %s\n", SDL_GetError());
+        SDL_Quit();
+        return 1;
+    }
+    if (!Video_Init())
+    {
+        SDL_DestroyWindow(sdlWindow);
+        SDL_Quit();
+        return 1;
+    }
+#else
     sdlWindow = SDL_CreateWindow("pokeemerald-expansion", SDL_WINDOWPOS_CENTERED,
                                   SDL_WINDOWPOS_CENTERED, DISPLAY_WIDTH * 2,
                                   DISPLAY_HEIGHT * 2, SDL_WINDOW_SHOWN);
@@ -189,6 +255,7 @@ int main(void)
         SDL_Quit();
         return 1;
     }
+#endif
 
     SDL_AudioSpec want, have;
     SDL_zero(want);
@@ -201,8 +268,12 @@ int main(void)
     if (sAudioDevice == 0)
     {
         fprintf(stderr, "SDL_OpenAudioDevice failed: %s\n", SDL_GetError());
+#ifdef VIDEO_BACKEND_VULKAN
+        Video_Shutdown();
+#else
         SDL_DestroyTexture(sdlTexture);
         SDL_DestroyRenderer(sdlRenderer);
+#endif
         SDL_DestroyWindow(sdlWindow);
         SDL_Quit();
         return 1;
@@ -216,8 +287,12 @@ int main(void)
     if (sAudioDevice != 0)
         SDL_CloseAudioDevice(sAudioDevice);
 
+#ifdef VIDEO_BACKEND_VULKAN
+    Video_Shutdown();
+#else
     SDL_DestroyTexture(sdlTexture);
     SDL_DestroyRenderer(sdlRenderer);
+#endif
     SDL_DestroyWindow(sdlWindow);
     Platform_FlushSaveIfDirty();
     SDL_Quit();
