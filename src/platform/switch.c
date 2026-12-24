@@ -1,0 +1,333 @@
+#ifdef TARGET_OS_SWITCH
+#include <switch.h>
+#include <malloc.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+#include "global.h"
+#include "platform/dma.h"
+#include "platform/system.h"
+#include "main.h"
+#include "platform/framedraw.h"
+#include "cgb_audio.h"
+
+#define SWITCH_FB_WIDTH       1280
+#define SWITCH_FB_HEIGHT      720
+#define SWITCH_SCALE          4
+#define SWITCH_OFFSET_X       ((SWITCH_FB_WIDTH - DISPLAY_WIDTH * SWITCH_SCALE) / 2)
+#define SWITCH_OFFSET_Y       ((SWITCH_FB_HEIGHT - DISPLAY_HEIGHT * SWITCH_SCALE) / 2)
+
+#define SWITCH_AUDIO_IN_RATE  42048.0f
+#define SWITCH_AUDIO_OUT_RATE 48000.0f
+#define AUDIO_BUF_COUNT       4
+#define AUDIO_BUF_SIZE        0x1000
+#define AUDIO_BUF_MAX_FRAMES  (AUDIO_BUF_SIZE / (2 * (s32)sizeof(s16)))
+
+static Framebuffer sFb;
+static bool sFbInit = false;
+static bool sAudioInit = false;
+static PadState sPad;
+static u16 sKeys = 0;
+static bool sTurbo = false;
+static u32 sTurboFrame = 0;
+
+static u32 sRgb555ToRgba8888[32768];
+static uint16_t sFrameBuffer[DISPLAY_WIDTH * DISPLAY_HEIGHT];
+
+static AudioOutBuffer sAudioOutBufs[AUDIO_BUF_COUNT];
+static s16 *sAudioPcmBufs[AUDIO_BUF_COUNT];
+static bool sAudioInFlight[AUDIO_BUF_COUNT];
+
+extern void AgbMain(void);
+extern void DrawFrame(uint16_t *pixels);
+extern IntrFunc gIntrTable[];
+extern void m4aSoundVSync(void);
+
+static void InitColorLut(void)
+{
+    for (u32 c = 0; c < 32768; c++)
+    {
+        u32 r5 = c & 0x1F;
+        u32 g5 = (c >> 5) & 0x1F;
+        u32 b5 = (c >> 10) & 0x1F;
+        u32 r8 = (r5 << 3) | (r5 >> 2);
+        u32 g8 = (g5 << 3) | (g5 >> 2);
+        u32 b8 = (b5 << 3) | (b5 >> 2);
+        sRgb555ToRgba8888[c] = (0xFFu << 24) | (b8 << 16) | (g8 << 8) | r8;
+    }
+}
+
+static void ClearFramebuffers(void)
+{
+    for (u32 i = 0; i < 2; i++)
+    {
+        u32 stride = 0;
+        u32 *fb = (u32 *)framebufferBegin(&sFb, &stride);
+        if (fb != NULL)
+            memset(fb, 0, (size_t)stride * SWITCH_FB_HEIGHT);
+        framebufferEnd(&sFb);
+    }
+}
+
+static void SwitchShutdown(void)
+{
+    if (sAudioInit)
+    {
+        audoutStopAudioOut();
+        audoutExit();
+        sAudioInit = false;
+    }
+    for (u32 i = 0; i < AUDIO_BUF_COUNT; i++)
+    {
+        free(sAudioPcmBufs[i]);
+        sAudioPcmBufs[i] = NULL;
+        sAudioInFlight[i] = false;
+    }
+    if (sFbInit)
+    {
+        framebufferClose(&sFb);
+        sFbInit = false;
+    }
+}
+
+static void PresentFrame(void)
+{
+    u32 stride = 0;
+    u32 *fb = (u32 *)framebufferBegin(&sFb, &stride);
+    if (fb == NULL)
+    {
+        framebufferEnd(&sFb);
+        return;
+    }
+
+    u32 stridePixels = stride / sizeof(u32);
+    for (u32 y = 0; y < DISPLAY_HEIGHT; y++)
+    {
+        const uint16_t *srcRow = &sFrameBuffer[y * DISPLAY_WIDTH];
+        u32 dstY = SWITCH_OFFSET_Y + y * SWITCH_SCALE;
+        u32 *dstRow0 = fb + dstY * stridePixels + SWITCH_OFFSET_X;
+
+        for (u32 x = 0; x < DISPLAY_WIDTH; x++)
+        {
+            u32 rgba = sRgb555ToRgba8888[srcRow[x] & 0x7FFF];
+            u32 *dst = dstRow0 + x * SWITCH_SCALE;
+            dst[0] = rgba;
+            dst[1] = rgba;
+            dst[2] = rgba;
+            dst[3] = rgba;
+        }
+        for (u32 s = 1; s < SWITCH_SCALE; s++)
+        {
+            memcpy(fb + (dstY + s) * stridePixels + SWITCH_OFFSET_X,
+                   dstRow0,
+                   DISPLAY_WIDTH * SWITCH_SCALE * sizeof(u32));
+        }
+    }
+
+    framebufferEnd(&sFb);
+}
+
+static void UpdateInput(void)
+{
+    padUpdate(&sPad);
+    u64 held = padGetButtons(&sPad);
+    u16 mask = 0;
+
+    if (held & HidNpadButton_A)
+        mask |= A_BUTTON;
+    if (held & HidNpadButton_B)
+        mask |= B_BUTTON;
+    if (held & HidNpadButton_Plus)
+        mask |= START_BUTTON;
+    if (held & HidNpadButton_Minus)
+        mask |= SELECT_BUTTON;
+    if (held & HidNpadButton_L)
+        mask |= L_BUTTON;
+    if (held & HidNpadButton_R)
+        mask |= R_BUTTON;
+    if (held & (HidNpadButton_Up | HidNpadButton_StickLUp))
+        mask |= DPAD_UP;
+    if (held & (HidNpadButton_Down | HidNpadButton_StickLDown))
+        mask |= DPAD_DOWN;
+    if (held & (HidNpadButton_Left | HidNpadButton_StickLLeft))
+        mask |= DPAD_LEFT;
+    if (held & (HidNpadButton_Right | HidNpadButton_StickLRight))
+        mask |= DPAD_RIGHT;
+
+    sTurbo = (held & HidNpadButton_ZR) != 0;
+    sKeys = mask;
+}
+
+u16 Platform_GetKeyInput(void)
+{
+    REG_KEYINPUT = KEYS_MASK & (u16)~sKeys;
+    return sKeys;
+}
+
+bool Platform_ShouldRunAudio(void)
+{
+    return !sTurbo || ((sTurboFrame & 3) == 0);
+}
+
+void VBlankIntrWait(void)
+{
+    if (!appletMainLoop())
+    {
+        SwitchShutdown();
+        exit(EXIT_SUCCESS);
+    }
+
+    UpdateInput();
+
+    REG_VCOUNT = 161;
+    sTurboFrame++;
+    RunDMAsAndVBlank();
+    if (Platform_ShouldRunAudio())
+        m4aSoundVSync();
+
+    memset(sFrameBuffer, 0, sizeof(sFrameBuffer));
+    DrawFrame(sFrameBuffer);
+
+    if (Platform_ShouldRunAudio())
+        PresentFrame();
+}
+
+static s16 ClampFloatToS16(float sample)
+{
+    if (sample > 1.0f)
+        sample = 1.0f;
+    else if (sample < -1.0f)
+        sample = -1.0f;
+    return (s16)(sample * 32767.0f);
+}
+
+void Platform_QueueAudio(float *audioBuffer, s32 byteCount)
+{
+    if (!sAudioInit || audioBuffer == NULL || byteCount <= 0)
+        return;
+
+    AudioOutBuffer *released = NULL;
+    u32 releasedCount = 0;
+    while (R_SUCCEEDED(audoutGetReleasedAudioOutBuffer(&released, &releasedCount)) && released != NULL)
+    {
+        for (u32 i = 0; i < AUDIO_BUF_COUNT; i++)
+        {
+            if (released == &sAudioOutBufs[i])
+            {
+                sAudioInFlight[i] = false;
+                break;
+            }
+        }
+        released = NULL;
+        releasedCount = 0;
+    }
+
+    s32 slot = -1;
+    for (s32 i = 0; i < AUDIO_BUF_COUNT; i++)
+    {
+        if (!sAudioInFlight[i])
+        {
+            slot = i;
+            break;
+        }
+    }
+    if (slot < 0)
+        return;
+
+    s32 inFrames = byteCount / (s32)(2 * sizeof(float));
+    if (inFrames <= 0)
+        return;
+
+    float ratio = SWITCH_AUDIO_IN_RATE / SWITCH_AUDIO_OUT_RATE;
+    s32 outFrames = (s32)((float)inFrames * (SWITCH_AUDIO_OUT_RATE / SWITCH_AUDIO_IN_RATE) + 0.5f);
+    if (outFrames <= 0)
+        return;
+    if (outFrames > AUDIO_BUF_MAX_FRAMES)
+        outFrames = AUDIO_BUF_MAX_FRAMES;
+
+    s16 *dst = sAudioPcmBufs[slot];
+    for (s32 i = 0; i < outFrames; i++)
+    {
+        float srcPos = (float)i * ratio;
+        s32 idx0 = (s32)srcPos;
+        if (idx0 >= inFrames)
+            idx0 = inFrames - 1;
+        s32 idx1 = idx0 + 1;
+        if (idx1 >= inFrames)
+            idx1 = inFrames - 1;
+        float frac = srcPos - (float)idx0;
+
+        float l0 = audioBuffer[idx0 * 2];
+        float l1 = audioBuffer[idx1 * 2];
+        float r0 = audioBuffer[idx0 * 2 + 1];
+        float r1 = audioBuffer[idx1 * 2 + 1];
+
+        float l = l0 + (l1 - l0) * frac;
+        float r = r0 + (r1 - r0) * frac;
+
+        dst[i * 2] = ClampFloatToS16(l);
+        dst[i * 2 + 1] = ClampFloatToS16(r);
+    }
+
+    sAudioOutBufs[slot].next = NULL;
+    sAudioOutBufs[slot].buffer = dst;
+    sAudioOutBufs[slot].buffer_size = AUDIO_BUF_SIZE;
+    sAudioOutBufs[slot].data_size = (u64)outFrames * 2 * sizeof(s16);
+    sAudioOutBufs[slot].data_offset = 0;
+
+    if (R_SUCCEEDED(audoutAppendAudioOutBuffer(&sAudioOutBufs[slot])))
+        sAudioInFlight[slot] = true;
+}
+
+void IntrMain(void)
+{
+    if (REG_IF & INTR_FLAG_VBLANK)
+        gIntrTable[4]();
+}
+
+int main(int argc, char *argv[])
+{
+    (void)argc;
+    (void)argv;
+
+    InitColorLut();
+
+    NWindow *win = nwindowGetDefault();
+    if (R_FAILED(framebufferCreate(&sFb, win, SWITCH_FB_WIDTH, SWITCH_FB_HEIGHT, PIXEL_FORMAT_RGBA_8888, 2)))
+        return 1;
+    sFbInit = true;
+    framebufferMakeLinear(&sFb);
+    ClearFramebuffers();
+
+    padConfigureInput(1, HidNpadStyleSet_NpadStandard);
+    padInitializeDefault(&sPad);
+
+    cgb_audio_init(42048);
+    bool buffersOk = true;
+    for (u32 i = 0; i < AUDIO_BUF_COUNT; i++)
+    {
+        sAudioPcmBufs[i] = (s16 *)memalign(0x1000, AUDIO_BUF_SIZE);
+        if (sAudioPcmBufs[i] == NULL)
+        {
+            buffersOk = false;
+            break;
+        }
+        memset(sAudioPcmBufs[i], 0, AUDIO_BUF_SIZE);
+        sAudioInFlight[i] = false;
+    }
+
+    if (buffersOk && R_SUCCEEDED(audoutInitialize()))
+    {
+        if (R_SUCCEEDED(audoutStartAudioOut()))
+            sAudioInit = true;
+        else
+            audoutExit();
+    }
+
+    AgbMain();
+
+    SwitchShutdown();
+    return 0;
+}
+#endif

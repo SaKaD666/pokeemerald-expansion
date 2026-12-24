@@ -26,7 +26,15 @@ REVISION    := 0
 KEEP_TEMPS  ?= 0
 PORTABLE    ?= 0
 IS64BIT     ?= 0
-ifeq ($(IS64BIT),1)
+TARGET_OS   ?= LINUX
+DEVKITPRO   ?= /opt/devkitpro
+ifeq ($(PORTABLE),1)
+ifeq ($(TARGET_OS),SWITCH)
+  IS64BIT := 1
+  BIT_WIDTH := 64
+  PORTABLE_DIR := switch
+  CFLAGS64 := -DVER_64BIT
+else ifeq ($(IS64BIT),1)
   BIT_WIDTH := 64
   PORTABLE_DIR := portable64
   CFLAGS64 := -m64 -DVER_64BIT
@@ -35,7 +43,15 @@ else
   PORTABLE_DIR := portable
   CFLAGS64 := -m32
 endif
-TARGET_OS   ?= LINUX
+else ifeq ($(IS64BIT),1)
+  BIT_WIDTH := 64
+  PORTABLE_DIR := portable64
+  CFLAGS64 := -m64 -DVER_64BIT
+else
+  BIT_WIDTH := 32
+  PORTABLE_DIR := portable
+  CFLAGS64 := -m32
+endif
 TILE_RENDERER ?= RENDERER_EASY_DRAW
 ASAN          ?= 0
 EXTRA_CFLAGS  ?=
@@ -181,8 +197,14 @@ SHELL := bash -o pipefail
 
 # Set flags for tools
 ifeq ($(PORTABLE),1)
-ASFLAGS := --$(BIT_WIDTH) --divide --defsym MODERN=1 --defsym PORTABLE=1 --defsym UBFIX=1 --defsym VER_64BIT=$(IS64BIT) --defsym $(GAME_VERSION)=1
 GAS_I386_SED := sed -E -e 's/^@.*$$//g' -e 's/([^\\])@.*$$/\1/g' -e 's/(^|[[:space:]])\.align[[:space:]]+([0-9]+)[[:space:]]*,[[:space:]]*([^[:space:]@]+)/\1.p2align \2, \3/g' -e 's/(^|[[:space:]])\.align[[:space:]]+([0-9]+)/\1.p2align \2/g' -e 's/(^|[^[:alnum:]_.])\.word([^[:alnum:]_]|$$)/\1.long\2/g' -e 's/(^|[^[:alnum:]_.])\.hword([^[:alnum:]_]|$$)/\1.short\2/g' -e 's/(^|[^[:alnum:]_.])\.4byte([^[:alnum:]_]|$$)/\1.int\2/g' -e 's/(^|[^[:alnum:]_.])\.2byte([^[:alnum:]_]|$$)/\1.short\2/g' -e 's/,[[:space:]]*%progbits//g'
+ifeq ($(TARGET_OS),SWITCH)
+ASFLAGS := --defsym MODERN=1 --defsym PORTABLE=1 --defsym UBFIX=1 --defsym VER_64BIT=1 --defsym $(GAME_VERSION)=1
+GAS_AARCH64_SED := sed -E -e 's/^@.*$$//g' -e 's/([^\\])@.*$$/\1/g' -e 's/(^|[[:space:]])\.align[[:space:]]+([0-9]+)[[:space:]]*,[[:space:]]*([^[:space:]@]+)/\1.p2align \2, \3/g' -e 's/(^|[[:space:]])\.align[[:space:]]+([0-9]+)/\1.p2align \2/g' -e 's/(^|[^[:alnum:]_.])\.word([^[:alnum:]_]|$$)/\1.long\2/g' -e 's/(^|[^[:alnum:]_.])\.hword([^[:alnum:]_]|$$)/\1.short\2/g' -e 's/(^|[^[:alnum:]_.])\.4byte([^[:alnum:]_]|$$)/\1.int\2/g' -e 's/(^|[^[:alnum:]_.])\.2byte([^[:alnum:]_]|$$)/\1.short\2/g' -e 's/(^|[[:space:]])\.section[[:space:]]+\.rodata([[:space:]]*$$|,[[:space:]]*"a"(,[[:space:]]*%progbits)?)/\1.section .data.rel.ro,"aw",%progbits/g'
+GAS_I386_SED := $(GAS_AARCH64_SED)
+else
+ASFLAGS := --$(BIT_WIDTH) --divide --defsym MODERN=1 --defsym PORTABLE=1 --defsym UBFIX=1 --defsym VER_64BIT=$(IS64BIT) --defsym $(GAME_VERSION)=1
+endif
 else
 ASFLAGS := -mcpu=arm7tdmi -march=armv4t -meabi=5 --defsym MODERN=1 --defsym PORTABLE=0 --defsym VER_64BIT=0 --defsym $(GAME_VERSION)=1
 endif
@@ -198,12 +220,27 @@ O_LEVEL ?= 2
 endif
 CPPFLAGS := $(INCLUDE_CPP_ARGS) -Wno-trigraphs -DMODERN=1 -DTESTING=$(TEST) -D$(GAME_VERSION) -std=gnu17
 ifeq ($(PORTABLE),1)
+  PORTABLE_LTO_FLAGS := $(if $(filter-out 0,$(LTO)),-flto=auto)
+ifeq ($(TARGET_OS),SWITCH)
+  SWITCH_ARCH := -march=armv8-a+crc+crypto -mtune=cortex-a57 -mtp=soft -fPIE
+  PORTABLE_CC := $(DEVKITPRO)/devkitA64/bin/aarch64-none-elf-gcc
+  PORTABLE_CPP := $(DEVKITPRO)/devkitA64/bin/aarch64-none-elf-cpp
+  PORTABLE_AS := $(DEVKITPRO)/devkitA64/bin/aarch64-none-elf-as
+  ELF2NRO := $(DEVKITPRO)/tools/bin/elf2nro
+  NACPTOOL := $(DEVKITPRO)/tools/bin/nacptool
+  PORTABLE_ASAN_CFLAGS :=
+  PORTABLE_ASAN_LDFLAGS :=
+  PORTABLE_CFLAGS := $(SWITCH_ARCH) -fsigned-char -ffunction-sections -fdata-sections -g -fno-strict-aliasing -fwrapv -O$(O_LEVEL) -std=gnu17 -Wall -D__SWITCH__ -DTARGET_OS_SWITCH -DVER_64BIT -isystem $(DEVKITPRO)/libnx/include $(PORTABLE_LTO_FLAGS) $(EXTRA_CFLAGS)
+  PORTABLE_LDFLAGS := -specs=$(DEVKITPRO)/libnx/switch.specs $(SWITCH_ARCH) $(PORTABLE_LTO_FLAGS) $(EXTRA_LDFLAGS)
+  PORTABLE_LIBS := -L$(DEVKITPRO)/libnx/lib -lnx -lm
+  PORTABLE_PLATFORM_CPPFLAGS := -iquote include -DPORTABLE -D__SWITCH__ -DTARGET_OS_SWITCH -DVER_64BIT -D$(TILE_RENDERER) -D$(GAME_VERSION)
+  CPPFLAGS += -DPORTABLE -DNONMATCHING -DUBFIX -DMODERN=1 -D__SWITCH__ -DTARGET_OS_SWITCH -DVER_64BIT -D$(TILE_RENDERER) -DNDEBUG -isystem $(DEVKITPRO)/libnx/include
+else
   SDL2_CFLAGS := $(shell pkg-config --cflags sdl2)
   SDL2_LIBS := $(shell pkg-config --libs sdl2)
   PORTABLE_CC := gcc
   PORTABLE_CPP := cpp -m$(BIT_WIDTH)
   PORTABLE_AS := as
-  PORTABLE_LTO_FLAGS := $(if $(filter-out 0,$(LTO)),-flto=auto)
 ifeq ($(ASAN),1)
   PORTABLE_ASAN_CFLAGS := -fsanitize=address,undefined -fno-omit-frame-pointer
   PORTABLE_ASAN_LDFLAGS := -fsanitize=address,undefined
@@ -220,6 +257,7 @@ endif
     CPPFLAGS += -DVER_64BIT
   endif
 endif
+endif
 ifeq ($(RELEASE),1)
 	override CPPFLAGS += -DRELEASE
 	ifeq ($(USE_LTO_ON_RELEASE),1)
@@ -231,13 +269,19 @@ PATH_ARMCC := PATH="$(PATH)" $(ARMCC)
 ifeq ($(PORTABLE),1)
   CPP := $(PORTABLE_CPP)
   AS := $(PORTABLE_AS)
-  CC1 := $(PORTABLE_CC) -m$(BIT_WIDTH)
+  ifeq ($(TARGET_OS),SWITCH)
+    CC1 := $(PORTABLE_CC)
+  else
+    CC1 := $(PORTABLE_CC) -m$(BIT_WIDTH)
+  endif
 else
   CC1 := $(shell $(PATH_ARMCC) --print-prog-name=cc1) -quiet
 endif
 
 ifneq ($(PORTABLE),1)
   override CFLAGS += -mthumb -mthumb-interwork -O$(O_LEVEL) -mabi=apcs-gnu -mtune=arm7tdmi -march=armv4t -Wimplicit-fallthrough -Wno-pointer-to-int-cast -std=gnu17 -Werror -Wall -Wno-strict-aliasing -Wno-attribute-alias -Woverride-init -Wnonnull -Wenum-conversion
+else ifeq ($(TARGET_OS),SWITCH)
+  override CFLAGS += $(PORTABLE_CFLAGS)
 else
   override CFLAGS += $(CFLAGS64) -fno-strict-aliasing -fwrapv -O$(O_LEVEL) -std=gnu17 -Wall $(SDL2_CFLAGS)
 endif
@@ -410,6 +454,11 @@ C_SRCS_IN := $(wildcard $(C_SUBDIR)/*.c $(C_SUBDIR)/*/*.c $(C_SUBDIR)/*/*/*.c)
 C_SRCS := $(foreach src,$(C_SRCS_IN),$(if $(findstring .inc.c,$(src)),,$(src)))
 ifeq ($(PORTABLE),1)
   C_SRCS := $(filter-out src/crt0.c src/decompress_asm.c src/libgcnmultiboot.c src/m4a_1.c src/rom_header.c src/rtc.c src/siirtc.c src/librfu_intr.c src/librfu_rfu.c src/librfu_stwi.c src/librfu_sio32id.c src/AgbRfu_LinkManager.c src/agb_flash.c src/agb_flash_1m.c src/agb_flash_mx.c src/agb_flash_le.c,$(C_SRCS))
+ifeq ($(TARGET_OS),SWITCH)
+  C_SRCS := $(filter-out src/platform/sdl2.c,$(C_SRCS))
+else
+  C_SRCS := $(filter-out src/platform/switch.c,$(C_SRCS))
+endif
 ifeq ($(TILE_RENDERER),RENDERER_EASY_DRAW)
   C_SRCS := $(filter-out src/platform/gba_fast_draw.c,$(C_SRCS))
 else ifeq ($(TILE_RENDERER),RENDERER_FAST_DRAW)
@@ -746,12 +795,28 @@ $(ELF): $(LD_SCRIPT) $(OBJS) libagbsyscall
 endif
 
 ifeq ($(PORTABLE),1)
+ifeq ($(TARGET_OS),SWITCH)
+SWITCH_ELF := build/$(PORTABLE_DIR)/pokeemerald-expansion.elf
+SWITCH_NACP := build/$(PORTABLE_DIR)/pokeemerald-expansion.nacp
+SWITCH_NRO := build/$(PORTABLE_DIR)/pokeemerald-expansion.nro
+$(SWITCH_ELF): tools generated $(OBJS)
+	@mkdir -p $(dir $@)
+	$(PORTABLE_CC) $(PORTABLE_LDFLAGS) -o $@ $(foreach obj,$(OBJS),$(obj)) $(PORTABLE_LIBS)
+$(SWITCH_NACP):
+	@mkdir -p $(dir $@)
+	$(NACPTOOL) --create "Pokemon Emerald Expansion" "pokeemerald-expansion" "1.0.0" $@
+$(SWITCH_NRO): $(SWITCH_ELF) $(SWITCH_NACP)
+	$(ELF2NRO) $< $@ --nacp=$(SWITCH_NACP)
+switch: $(SWITCH_NRO)
+.PHONY: switch
+else
 PORTABLE_EXE := build/$(PORTABLE_DIR)/pokeemerald-expansion
 $(PORTABLE_EXE): tools generated $(OBJS)
 	@mkdir -p $(dir $@)
 	$(PORTABLE_CC) $(PORTABLE_LDFLAGS) -o $@ $(foreach obj,$(OBJS),$(obj)) $(PORTABLE_LIBS)
 portable: $(PORTABLE_EXE)
 .PHONY: portable
+endif
 endif
 
 # Builds the rom from the elf file

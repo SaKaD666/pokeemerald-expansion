@@ -5,8 +5,12 @@
 #include <stdio.h>
 #include <string.h>
 #include <stdbool.h>
-
-#ifdef VER_64BIT
+#ifdef TARGET_OS_SWITCH
+#include <errno.h>
+#include <sys/stat.h>
+#define FLASH_SAVE_DIR "sdmc:/switch/pokeemerald-expansion"
+#define FLASH_SAVE_PATH FLASH_SAVE_DIR "/pokeemerald64.sav"
+#elif defined(VER_64BIT)
 #define FLASH_SAVE_PATH "pokeemerald64.sav"
 #else
 #define FLASH_SAVE_PATH "pokeemerald.sav"
@@ -41,6 +45,12 @@ static void FlashSyncFromFile(void)
 
 static void FlashStoreToFile(void)
 {
+#ifdef TARGET_OS_SWITCH
+    if (mkdir("sdmc:/switch", 0777) != 0 && errno != EEXIST)
+        return;
+    if (mkdir(FLASH_SAVE_DIR, 0777) != 0 && errno != EEXIST)
+        return;
+#endif
     const char *tempPath = FLASH_SAVE_PATH ".tmp";
     FILE *tempFile = fopen(tempPath, "w+b");
     if (tempFile == NULL)
