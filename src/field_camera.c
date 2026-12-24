@@ -66,8 +66,87 @@ static void AddCameraPixelOffset(struct FieldCameraOffset *cameraOffset, u32 xOf
     cameraOffset->yPixelOffset += yOffset;
 }
 
+#ifdef PORTABLE
+#define EXT_DOOR_OVERRIDE_MAX 16
+
+struct ExtDoorOverride
+{
+    bool8 active;
+    s16 x;
+    s16 y;
+    const struct MapLayout *mapLayout;
+    u16 tiles[8];
+};
+
+static struct ExtDoorOverride sExtDoorOverrides[EXT_DOOR_OVERRIDE_MAX];
+
+static void ClearAllExtDoorOverrides(void)
+{
+    memset(sExtDoorOverrides, 0, sizeof(sExtDoorOverrides));
+}
+
+static void ClearExtDoorOverrideAt(int x, int y)
+{
+    u32 i;
+    for (i = 0; i < EXT_DOOR_OVERRIDE_MAX; i++)
+    {
+        if (sExtDoorOverrides[i].active && sExtDoorOverrides[i].x == x && sExtDoorOverrides[i].y == y)
+            sExtDoorOverrides[i].active = FALSE;
+    }
+}
+
+static void SetExtDoorOverrideAt(int x, int y, const u16 *tiles)
+{
+    u32 i;
+    s32 freeIdx = -1;
+    const struct MapLayout *layout = gMapHeader.mapLayout;
+
+    for (i = 0; i < EXT_DOOR_OVERRIDE_MAX; i++)
+    {
+        if (sExtDoorOverrides[i].active && sExtDoorOverrides[i].mapLayout != layout)
+            sExtDoorOverrides[i].active = FALSE;
+
+        if (sExtDoorOverrides[i].active && sExtDoorOverrides[i].x == x && sExtDoorOverrides[i].y == y)
+        {
+            memcpy(sExtDoorOverrides[i].tiles, tiles, sizeof(sExtDoorOverrides[i].tiles));
+            return;
+        }
+        if (!sExtDoorOverrides[i].active && freeIdx < 0)
+            freeIdx = (s32)i;
+    }
+
+    if (freeIdx < 0)
+        freeIdx = 0;
+
+    sExtDoorOverrides[freeIdx].active = TRUE;
+    sExtDoorOverrides[freeIdx].x = (s16)x;
+    sExtDoorOverrides[freeIdx].y = (s16)y;
+    sExtDoorOverrides[freeIdx].mapLayout = layout;
+    memcpy(sExtDoorOverrides[freeIdx].tiles, tiles, sizeof(sExtDoorOverrides[freeIdx].tiles));
+}
+
+static const u16 *FindExtDoorOverrideAt(int x, int y, const struct MapLayout *curLayout)
+{
+    u32 i;
+    for (i = 0; i < EXT_DOOR_OVERRIDE_MAX; i++)
+    {
+        if (sExtDoorOverrides[i].active
+         && sExtDoorOverrides[i].mapLayout == curLayout
+         && sExtDoorOverrides[i].x == x
+         && sExtDoorOverrides[i].y == y)
+        {
+            return sExtDoorOverrides[i].tiles;
+        }
+    }
+    return NULL;
+}
+#endif
+
 void ResetFieldCamera(void)
 {
+#ifdef PORTABLE
+    ClearAllExtDoorOverrides();
+#endif
     ResetCameraOffset(&sFieldCameraOffset);
 }
 
@@ -147,42 +226,54 @@ bool8 FieldCamera_FillExtendedTilemaps(u16 *outBg1, u16 *outBg2, u16 *outBg3,
             u32 o2 = row1 + c0;
             u32 o3 = o2 + 1u;
 
-            FieldMap_GetExtendedMetatileAt(mapX, mapY, &metatileId, &layerType, &srcLayout);
-            if (srcLayout == NULL
-                || srcLayout->primaryTileset == NULL
-                || srcLayout->secondaryTileset == NULL
-                || srcLayout->primaryTileset->metatiles == NULL
-                || srcLayout->secondaryTileset->metatiles == NULL)
+            const u16 *doorTiles = FindExtDoorOverrideAt(mapX, mapY, mapLayout);
+
+            if (doorTiles != NULL)
             {
-                tileLayout = mapLayout;
+                tiles = doorTiles;
+                layerType = METATILE_LAYER_TYPE_COVERED;
+                if (outMetaSlots != NULL)
+                    outMetaSlots[my * metaW + mx] = 0;
             }
             else
             {
-                tileLayout = srcLayout;
-            }
-
-            srcNumPrimary = GetNumMetatilesInPrimary(tileLayout);
-            if (metatileId > NUM_METATILES_TOTAL)
-                metatileId = 0;
-            if (metatileId < srcNumPrimary)
-            {
-                tiles = tileLayout->primaryTileset->metatiles + metatileId * NUM_TILES_PER_METATILE;
-            }
-            else
-            {
-                tiles = tileLayout->secondaryTileset->metatiles + (metatileId - srcNumPrimary) * NUM_TILES_PER_METATILE;
-            }
-
-            if (outMetaSlots != NULL)
-            {
-                if (resolveSlot != NULL
-                    && tileLayout->secondaryTileset != mapLayout->secondaryTileset)
+                FieldMap_GetExtendedMetatileAt(mapX, mapY, &metatileId, &layerType, &srcLayout);
+                if (srcLayout == NULL
+                    || srcLayout->primaryTileset == NULL
+                    || srcLayout->secondaryTileset == NULL
+                    || srcLayout->primaryTileset->metatiles == NULL
+                    || srcLayout->secondaryTileset->metatiles == NULL)
                 {
-                    outMetaSlots[my * metaW + mx] = resolveSlot(tileLayout, resolverCtx);
+                    tileLayout = mapLayout;
                 }
                 else
                 {
-                    outMetaSlots[my * metaW + mx] = 0;
+                    tileLayout = srcLayout;
+                }
+
+                srcNumPrimary = GetNumMetatilesInPrimary(tileLayout);
+                if (metatileId > NUM_METATILES_TOTAL)
+                    metatileId = 0;
+                if (metatileId < srcNumPrimary)
+                {
+                    tiles = tileLayout->primaryTileset->metatiles + metatileId * NUM_TILES_PER_METATILE;
+                }
+                else
+                {
+                    tiles = tileLayout->secondaryTileset->metatiles + (metatileId - srcNumPrimary) * NUM_TILES_PER_METATILE;
+                }
+
+                if (outMetaSlots != NULL)
+                {
+                    if (resolveSlot != NULL
+                        && tileLayout->secondaryTileset != mapLayout->secondaryTileset)
+                    {
+                        outMetaSlots[my * metaW + mx] = resolveSlot(tileLayout, resolverCtx);
+                    }
+                    else
+                    {
+                        outMetaSlots[my * metaW + mx] = 0;
+                    }
                 }
             }
 
@@ -272,6 +363,10 @@ static void DrawWholeMapViewInternal(int x, int y, const struct MapLayout *mapLa
     u8 j;
     u32 r6;
     u8 temp;
+
+#ifdef PORTABLE
+    ClearAllExtDoorOverrides();
+#endif
 
     for (i = 0; i < 32; i += 2)
     {
@@ -374,6 +469,9 @@ void CurrentMapDrawMetatileAt(int x, int y)
 {
     int offset = MapPosToBgTilemapOffset(&sFieldCameraOffset, x, y);
 
+#ifdef PORTABLE
+    ClearExtDoorOverrideAt(x, y);
+#endif
     if (offset >= 0)
     {
         DrawMetatileAt(gMapHeader.mapLayout, offset, x, y);
@@ -385,6 +483,9 @@ void DrawDoorMetatileAt(int x, int y, u16 *tiles)
 {
     int offset = MapPosToBgTilemapOffset(&sFieldCameraOffset, x, y);
 
+#ifdef PORTABLE
+    SetExtDoorOverrideAt(x, y, tiles);
+#endif
     if (offset >= 0)
     {
         DrawMetatile(METATILE_LAYER_TYPE_COVERED, tiles, offset);
