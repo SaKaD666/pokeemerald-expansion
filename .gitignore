@@ -75,3 +75,4 @@ memory
 *.sav.tmp
 *.nro
 *.nacp
+.cache/

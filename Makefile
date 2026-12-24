@@ -53,6 +53,9 @@ else
   CFLAGS64 := -m32
 endif
 TILE_RENDERER ?= RENDERER_EASY_DRAW
+VIDEO_BACKEND ?= CPU
+TURBO_VK_DIR  ?= $(CURDIR)/.cache/deps/turbo-vulkan
+GLSLC         ?= glslc
 ASAN          ?= 0
 EXTRA_CFLAGS  ?=
 EXTRA_LDFLAGS ?=
@@ -235,6 +238,15 @@ ifeq ($(TARGET_OS),SWITCH)
   PORTABLE_LIBS := -L$(DEVKITPRO)/libnx/lib -lnx -lm
   PORTABLE_PLATFORM_CPPFLAGS := -iquote include -DPORTABLE -D__SWITCH__ -DTARGET_OS_SWITCH -DVER_64BIT -D$(TILE_RENDERER) -D$(GAME_VERSION)
   CPPFLAGS += -DPORTABLE -DNONMATCHING -DUBFIX -DMODERN=1 -D__SWITCH__ -DTARGET_OS_SWITCH -DVER_64BIT -D$(TILE_RENDERER) -DNDEBUG -isystem $(DEVKITPRO)/libnx/include
+ifeq ($(VIDEO_BACKEND),VULKAN)
+  SHADER_BUILDDIR := build/$(PORTABLE_DIR)/shaders
+  BIN2C := tools/bin2c/bin2c$(EXE)
+  TURBO_VK_STUBS_OBJ := build/$(PORTABLE_DIR)/turbo_vk_stubs.o
+  PORTABLE_CFLAGS += -DVIDEO_BACKEND_VULKAN -isystem $(DEVKITPRO)/portlibs/switch/include -I $(SHADER_BUILDDIR)
+  PORTABLE_PLATFORM_CPPFLAGS += -DVIDEO_BACKEND_VULKAN -I $(SHADER_BUILDDIR)
+  CPPFLAGS += -DVIDEO_BACKEND_VULKAN -isystem $(DEVKITPRO)/portlibs/switch/include
+  PORTABLE_LIBS := -L$(TURBO_VK_DIR)/lib -L$(DEVKITPRO)/portlibs/switch/lib -L$(DEVKITPRO)/libnx/lib -Wl,--start-group -lvulkan -lexpat -lzstd -lz -lnx -lstdc++ -lm -Wl,--end-group
+endif
 else
   SDL2_CFLAGS := $(shell pkg-config --cflags sdl2)
   SDL2_LIBS := $(shell pkg-config --libs sdl2)
@@ -256,6 +268,16 @@ endif
   ifeq ($(IS64BIT),1)
     CPPFLAGS += -DVER_64BIT
   endif
+ifeq ($(VIDEO_BACKEND),VULKAN)
+  SHADER_BUILDDIR := build/$(PORTABLE_DIR)/shaders
+  BIN2C := tools/bin2c/bin2c$(EXE)
+  VK_CFLAGS := $(shell pkg-config --cflags vulkan)
+  VK_LIBS := $(shell pkg-config --libs vulkan)
+  PORTABLE_CFLAGS += -DVIDEO_BACKEND_VULKAN $(VK_CFLAGS) -I $(SHADER_BUILDDIR)
+  PORTABLE_PLATFORM_CPPFLAGS += -DVIDEO_BACKEND_VULKAN -I $(SHADER_BUILDDIR)
+  CPPFLAGS += -DVIDEO_BACKEND_VULKAN $(VK_CFLAGS)
+  PORTABLE_LIBS += $(VK_LIBS)
+endif
 endif
 endif
 ifeq ($(RELEASE),1)
@@ -464,6 +486,12 @@ ifeq ($(TILE_RENDERER),RENDERER_EASY_DRAW)
 else ifeq ($(TILE_RENDERER),RENDERER_FAST_DRAW)
   C_SRCS := $(filter-out src/platform/gba_easy_draw.c,$(C_SRCS))
 endif
+ifeq ($(VIDEO_BACKEND),VULKAN)
+  VK_PLATFORM_SRCS := $(wildcard $(C_SUBDIR)/platform/vulkan/*.c)
+  C_SRCS := $(sort $(C_SRCS) $(VK_PLATFORM_SRCS))
+else
+  C_SRCS := $(filter-out $(wildcard $(C_SUBDIR)/platform/vulkan/*.c),$(C_SRCS))
+endif
 endif
 C_OBJS := $(patsubst $(C_SUBDIR)/%.c,$(C_BUILDDIR)/%.o,$(C_SRCS))
 
@@ -637,6 +665,31 @@ $(RENDERER_STAMP): FORCE
 	@mkdir -p $(dir $@)
 	@echo "$(TILE_RENDERER)" | cmp -s - $@ || echo "$(TILE_RENDERER)" > $@
 
+ifeq ($(PORTABLE)-$(VIDEO_BACKEND),1-VULKAN)
+SHADER_SRCS := $(wildcard shaders/*.vert shaders/*.frag shaders/*.comp)
+SHADER_SPVS := $(patsubst shaders/%,$(SHADER_BUILDDIR)/%.spv,$(SHADER_SRCS))
+SHADER_HEADERS := $(patsubst shaders/%,$(SHADER_BUILDDIR)/%.spv.h,$(SHADER_SRCS))
+
+$(SHADER_BUILDDIR)/%.spv: shaders/%
+	@mkdir -p $(dir $@)
+	$(GLSLC) --target-env=vulkan1.1 $< -o $@
+
+$(SHADER_BUILDDIR)/%.spv.h: $(SHADER_BUILDDIR)/%.spv | tools
+	@mkdir -p $(dir $@)
+	@sym="$$(echo "$*" | tr '.-' '__')_spv"; \
+	$(BIN2C) $< "$$sym" -size 4 -static -col 8 > $@
+
+.SECONDARY: $(SHADER_SPVS)
+.PHONY: shaders
+shaders: $(SHADER_HEADERS)
+
+$(C_BUILDDIR)/platform/vulkan/%.o: $(C_SUBDIR)/platform/vulkan/%.c $(RENDERER_STAMP)
+	@mkdir -p $(dir $@)
+	$(PORTABLE_CC) $(PORTABLE_PLATFORM_CPPFLAGS) $(PORTABLE_CFLAGS) -c $< -o $@
+
+$(filter $(C_BUILDDIR)/platform/%,$(C_OBJS)): $(SHADER_HEADERS)
+endif
+
 $(C_BUILDDIR)/platform/%.o: $(C_SUBDIR)/platform/%.c $(RENDERER_STAMP)
 ifeq ($(PORTABLE),1)
 	@mkdir -p $(dir $@)
@@ -799,9 +852,18 @@ ifeq ($(TARGET_OS),SWITCH)
 SWITCH_ELF := build/$(PORTABLE_DIR)/pokeemerald-expansion.elf
 SWITCH_NACP := build/$(PORTABLE_DIR)/pokeemerald-expansion.nacp
 SWITCH_NRO := build/$(PORTABLE_DIR)/pokeemerald-expansion.nro
+ifeq ($(VIDEO_BACKEND),VULKAN)
+$(TURBO_VK_STUBS_OBJ): $(TURBO_VK_DIR)/stubs/switch_elf_stubs.c
+	@mkdir -p $(dir $@)
+	$(PORTABLE_CC) $(PORTABLE_CFLAGS) -c $< -o $@
+$(SWITCH_ELF): $(OBJS) $(TURBO_VK_STUBS_OBJ) | tools generated
+	@mkdir -p $(dir $@)
+	$(PORTABLE_CC) $(PORTABLE_LDFLAGS) -o $@ $(foreach obj,$(OBJS),$(obj)) $(TURBO_VK_STUBS_OBJ) $(PORTABLE_LIBS)
+else
 $(SWITCH_ELF): $(OBJS) | tools generated
 	@mkdir -p $(dir $@)
 	$(PORTABLE_CC) $(PORTABLE_LDFLAGS) -o $@ $(foreach obj,$(OBJS),$(obj)) $(PORTABLE_LIBS)
+endif
 $(SWITCH_NACP):
 	@mkdir -p $(dir $@)
 	$(NACPTOOL) --create "Pokemon Emerald Expansion" "pokeemerald-expansion" "1.0.0" $@

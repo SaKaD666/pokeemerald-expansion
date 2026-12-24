@@ -5,6 +5,9 @@ cd "$(dirname "${BASH_SOURCE[0]}")"
 
 TARGET="linux64"
 RENDERER="fast"
+VIDEO_BACKEND="CPU"
+TURBO_VK_DIR="$PWD/.cache/deps/turbo-vulkan"
+TURBO_VK_URL="https://github.com/kkozhelin/turbo-switch-vulkan/releases/download/v2.0/turbo-switch-vulkan-v2.0-standard.zip"
 O_LEVEL=""
 DEBUG=0
 LTO=0
@@ -28,6 +31,10 @@ Cibles :
 Renderer (cibles portables uniquement) :
   -fast, --fast           RENDERER_FAST_DRAW (défaut)
   -easy, --easy           RENDERER_EASY_DRAW
+
+Backend vidéo (cibles portables uniquement) :
+  -cpu,    --cpu          VIDEO_BACKEND=CPU (défaut)
+  -vulkan, --vulkan       VIDEO_BACKEND=VULKAN
 
 Optimisation et flags :
   -O0 | -O1 | -O2 | -O3 | -Og
@@ -77,6 +84,16 @@ prompt_interactive() {
             2) RENDERER="easy" ;;
             *) die_usage "Renderer invalide : $ans_renderer" ;;
         esac
+
+        echo "2b) Backend vidéo :"
+        echo "   [1] cpu (défaut)"
+        echo "   [2] vulkan"
+        read -r -p "Choix [1] : " ans_video
+        case "${ans_video:-1}" in
+            1) VIDEO_BACKEND="CPU" ;;
+            2) VIDEO_BACKEND="VULKAN" ;;
+            *) die_usage "Backend vidéo invalide : $ans_video" ;;
+        esac
     fi
 
     echo "3) Profil :"
@@ -117,6 +134,8 @@ parse_cli() {
             -gba|--gba)         TARGET="gba" ;;
             -fast|--fast)       RENDERER="fast" ;;
             -easy|--easy)       RENDERER="easy" ;;
+            -cpu|--cpu)         VIDEO_BACKEND="CPU" ;;
+            -vulkan|--vulkan)   VIDEO_BACKEND="VULKAN" ;;
             -O0|-O1|-O2|-O3|-Og)
                 O_LEVEL="${1#-O}"
                 ;;
@@ -172,6 +191,10 @@ if [[ "$ASAN" -eq 1 && ( "$TARGET" == "gba" || "$TARGET" == "switch" ) ]]; then
     die_usage "--asan est uniquement supporté sur linux64 et linux32 (pas sur $TARGET)."
 fi
 
+if [[ "$VIDEO_BACKEND" == "VULKAN" && "$TARGET" == "gba" ]]; then
+    die_usage "--vulkan n'est pas supporté sur la cible gba."
+fi
+
 if [[ -z "$O_LEVEL" ]]; then
     if [[ "$DEBUG" -eq 1 ]]; then
         O_LEVEL="g"
@@ -219,6 +242,38 @@ write_profile_stamp() {
     printf '%s\n' "$sig" > "$stamp_file"
 }
 
+ensure_turbo_vulkan() {
+    if [[ -f "$TURBO_VK_DIR/lib/libvulkan.a" && -f "$TURBO_VK_DIR/stubs/switch_elf_stubs.c" ]]; then
+        return 0
+    fi
+    if [[ "$DRY_RUN" -eq 1 ]]; then
+        echo "[dry-run] Téléchargerait $TURBO_VK_URL vers $TURBO_VK_DIR"
+        return 0
+    fi
+
+    echo "Téléchargement de turbo-switch-vulkan v2.0..."
+    local tmp_zip tmp_dir found_lib found_stub
+    tmp_zip="$(mktemp /tmp/turbo-switch-vulkan-XXXXXX.zip)"
+    tmp_dir="$(mktemp -d /tmp/turbo-switch-vulkan-XXXXXX)"
+    trap 'rm -f "$tmp_zip"; rm -rf "$tmp_dir"' RETURN
+
+    curl -fL "$TURBO_VK_URL" -o "$tmp_zip"
+    sha256sum "$tmp_zip"
+    unzip -q "$tmp_zip" -d "$tmp_dir"
+
+    found_lib="$(find "$tmp_dir" -type f -name 'libvulkan.a' | head -n 1)"
+    found_stub="$(find "$tmp_dir" -type f -name 'switch_elf_stubs.c' | head -n 1)"
+    if [[ -z "$found_lib" || -z "$found_stub" ]]; then
+        echo "Erreur : libvulkan.a ou switch_elf_stubs.c introuvable dans l'archive." >&2
+        exit 1
+    fi
+
+    mkdir -p "$TURBO_VK_DIR/lib" "$TURBO_VK_DIR/stubs"
+    cp "$found_lib" "$TURBO_VK_DIR/lib/libvulkan.a"
+    cp "$found_stub" "$TURBO_VK_DIR/stubs/switch_elf_stubs.c"
+    echo "turbo-switch-vulkan installé dans $TURBO_VK_DIR"
+}
+
 # Construction de la commande make exacte
 make_cmd=()
 case "$TARGET" in
@@ -235,14 +290,14 @@ case "$TARGET" in
         fi
         ;;
     linux64)
-        make_cmd=(make PORTABLE=1 IS64BIT=1 TARGET_OS=LINUX "TILE_RENDERER=$TILE_RENDERER" "O_LEVEL=$O_LEVEL" "LTO=$LTO" "ASAN=$ASAN")
+        make_cmd=(make PORTABLE=1 IS64BIT=1 TARGET_OS=LINUX "TILE_RENDERER=$TILE_RENDERER" "VIDEO_BACKEND=$VIDEO_BACKEND" "O_LEVEL=$O_LEVEL" "LTO=$LTO" "ASAN=$ASAN")
         if [[ "$DEBUG" -eq 1 ]]; then
             make_cmd+=("DEBUG=1")
         fi
         make_cmd+=(-j"$JOBS" portable)
         ;;
     linux32)
-        make_cmd=(make PORTABLE=1 IS64BIT=0 TARGET_OS=LINUX "TILE_RENDERER=$TILE_RENDERER" "O_LEVEL=$O_LEVEL" "LTO=$LTO" "ASAN=$ASAN")
+        make_cmd=(make PORTABLE=1 IS64BIT=0 TARGET_OS=LINUX "TILE_RENDERER=$TILE_RENDERER" "VIDEO_BACKEND=$VIDEO_BACKEND" "O_LEVEL=$O_LEVEL" "LTO=$LTO" "ASAN=$ASAN")
         if [[ "$DEBUG" -eq 1 ]]; then
             make_cmd+=("DEBUG=1")
         fi
@@ -265,7 +320,10 @@ case "$TARGET" in
             export PATH="$switch_path_prefix:$PATH"
         fi
 
-        make_cmd=(make PORTABLE=1 IS64BIT=1 TARGET_OS=SWITCH "TILE_RENDERER=$TILE_RENDERER" "O_LEVEL=$O_LEVEL" "LTO=$LTO")
+        make_cmd=(make PORTABLE=1 IS64BIT=1 TARGET_OS=SWITCH "TILE_RENDERER=$TILE_RENDERER" "VIDEO_BACKEND=$VIDEO_BACKEND" "O_LEVEL=$O_LEVEL" "LTO=$LTO")
+        if [[ "$VIDEO_BACKEND" == "VULKAN" ]]; then
+            make_cmd+=("TURBO_VK_DIR=$TURBO_VK_DIR")
+        fi
         if [[ "$DEBUG" -eq 1 ]]; then
             make_cmd+=("DEBUG=1")
         fi
@@ -285,6 +343,9 @@ if [[ "$TARGET" == "switch" ]]; then
             echo "Erreur : aarch64-none-elf-gcc introuvable (DEVKITPRO=$DEVKITPRO)." >&2
             exit 1
         fi
+    fi
+    if [[ "$VIDEO_BACKEND" == "VULKAN" ]]; then
+        ensure_turbo_vulkan
     fi
 fi
 
@@ -311,7 +372,8 @@ fi
 
 # Garde .profile.stamp pour les cibles portables
 if [[ "$TARGET" != "gba" ]]; then
-    PROFILE_SIG="target=${TARGET}|O=${O_LEVEL}|lto=${LTO}|asan=${ASAN}|debug=${DEBUG}"
+    video_sig="$(printf '%s' "$VIDEO_BACKEND" | tr '[:upper:]' '[:lower:]')"
+    PROFILE_SIG="target=${TARGET}|O=${O_LEVEL}|lto=${LTO}|asan=${ASAN}|debug=${DEBUG}|video=${video_sig}"
     STAMP_FILE="$BUILD_SUBDIR/.profile.stamp"
     NEED_STAMP_CLEAN=0
 
