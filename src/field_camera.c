@@ -93,12 +93,13 @@ void GetCameraOffsetWithPan(s16 *x, s16 *y)
 
 #ifdef PORTABLE
 bool8 FieldCamera_FillExtendedTilemaps(u16 *outBg1, u16 *outBg2, u16 *outBg3,
+                                       u8 *outMetaSlots,
                                        u32 widthTiles, u32 heightTiles,
                                        s32 originOffsetMetaX, s32 originOffsetMetaY,
-                                       u8 *outTileOffX, u8 *outTileOffY)
+                                       u8 *outTileOffX, u8 *outTileOffY,
+                                       FieldExtSecSlotResolver resolveSlot, void *resolverCtx)
 {
     const struct MapLayout *mapLayout;
-    u32 numPrimary;
     u32 metaW, metaH;
     u32 mx, my;
     int camMetaX, camMetaY;
@@ -122,7 +123,6 @@ bool8 FieldCamera_FillExtendedTilemaps(u16 *outBg1, u16 *outBg2, u16 *outBg3,
     if (outTileOffY != NULL)
         *outTileOffY = sFieldCameraOffset.yTileOffset;
 
-    numPrimary = GetNumMetatilesInPrimary(mapLayout);
     metaW = widthTiles / 2u;
     metaH = heightTiles / 2u;
 
@@ -135,6 +135,9 @@ bool8 FieldCamera_FillExtendedTilemaps(u16 *outBg1, u16 *outBg2, u16 *outBg3,
         for (mx = 0; mx < metaW; mx++)
         {
             int mapX = camMetaX + (int)mx - originOffsetMetaX;
+            const struct MapLayout *srcLayout = NULL;
+            const struct MapLayout *tileLayout;
+            u32 srcNumPrimary;
             u16 metatileId;
             u8 layerType;
             const u16 *tiles;
@@ -144,16 +147,43 @@ bool8 FieldCamera_FillExtendedTilemaps(u16 *outBg1, u16 *outBg2, u16 *outBg3,
             u32 o2 = row1 + c0;
             u32 o3 = o2 + 1u;
 
-            FieldMap_GetExtendedMetatileAt(mapX, mapY, &metatileId, &layerType);
-            if (metatileId > NUM_METATILES_TOTAL)
-                metatileId = 0;
-            if (metatileId < numPrimary)
+            FieldMap_GetExtendedMetatileAt(mapX, mapY, &metatileId, &layerType, &srcLayout);
+            if (srcLayout == NULL
+                || srcLayout->primaryTileset == NULL
+                || srcLayout->secondaryTileset == NULL
+                || srcLayout->primaryTileset->metatiles == NULL
+                || srcLayout->secondaryTileset->metatiles == NULL)
             {
-                tiles = mapLayout->primaryTileset->metatiles + metatileId * NUM_TILES_PER_METATILE;
+                tileLayout = mapLayout;
             }
             else
             {
-                tiles = mapLayout->secondaryTileset->metatiles + (metatileId - numPrimary) * NUM_TILES_PER_METATILE;
+                tileLayout = srcLayout;
+            }
+
+            srcNumPrimary = GetNumMetatilesInPrimary(tileLayout);
+            if (metatileId > NUM_METATILES_TOTAL)
+                metatileId = 0;
+            if (metatileId < srcNumPrimary)
+            {
+                tiles = tileLayout->primaryTileset->metatiles + metatileId * NUM_TILES_PER_METATILE;
+            }
+            else
+            {
+                tiles = tileLayout->secondaryTileset->metatiles + (metatileId - srcNumPrimary) * NUM_TILES_PER_METATILE;
+            }
+
+            if (outMetaSlots != NULL)
+            {
+                if (resolveSlot != NULL
+                    && tileLayout->secondaryTileset != mapLayout->secondaryTileset)
+                {
+                    outMetaSlots[my * metaW + mx] = resolveSlot(tileLayout, resolverCtx);
+                }
+                else
+                {
+                    outMetaSlots[my * metaW + mx] = 0;
+                }
             }
 
             switch (layerType)

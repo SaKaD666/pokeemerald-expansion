@@ -449,7 +449,8 @@ u8 MapGridGetMetatileLayerTypeAt(s32 x, s32 y)
 }
 
 #ifdef PORTABLE
-static bool8 TryLookupConnectionMetatile(const struct MapHeader *hdr, s32 lx, s32 ly, s32 depth, u16 *outMetatileId)
+static bool8 TryLookupConnectionMetatile(const struct MapHeader *hdr, s32 lx, s32 ly, s32 depth,
+                                         u16 *outMetatileId, const struct MapLayout **outMapLayout)
 {
     s32 i;
     s32 curW, curH;
@@ -512,12 +513,14 @@ static bool8 TryLookupConnectionMetatile(const struct MapHeader *hdr, s32 lx, s3
         if (cx >= 0 && cx < cW && cy >= 0 && cy < cH)
         {
             *outMetatileId = UNPACK_METATILE(cMap->mapLayout->map[cx + cy * cW]);
+            if (outMapLayout != NULL)
+                *outMapLayout = cMap->mapLayout;
             return TRUE;
         }
 
         if (depth == 0 && aligned)
         {
-            if (TryLookupConnectionMetatile(cMap, cx, cy, 1, outMetatileId))
+            if (TryLookupConnectionMetatile(cMap, cx, cy, 1, outMetatileId, outMapLayout))
                 return TRUE;
         }
     }
@@ -525,9 +528,48 @@ static bool8 TryLookupConnectionMetatile(const struct MapHeader *hdr, s32 lx, s3
     return FALSE;
 }
 
-void FieldMap_GetExtendedMetatileAt(s32 x, s32 y, u16 *outMetatileId, u8 *outLayerType)
+static u8 GetLayerTypeFromLayout(const struct MapLayout *layout, u16 metatileId)
+{
+    u32 numPrimary;
+    u32 attribute;
+
+    if (layout == NULL)
+        return 0;
+
+    numPrimary = GetNumMetatilesInPrimary(layout);
+    if (metatileId < numPrimary)
+    {
+        if (layout->primaryTileset == NULL || layout->primaryTileset->metatileAttributes == NULL)
+            return 0;
+        if (layout->isFrlg)
+            attribute = ((const u32 *)layout->primaryTileset->metatileAttributes)[metatileId];
+        else
+            attribute = ((const u16 *)layout->primaryTileset->metatileAttributes)[metatileId];
+    }
+    else if (metatileId < NUM_METATILES_TOTAL)
+    {
+        u16 secIdx = metatileId - numPrimary;
+        if (layout->secondaryTileset == NULL || layout->secondaryTileset->metatileAttributes == NULL)
+            return 0;
+        if (layout->isFrlg)
+            attribute = ((const u32 *)layout->secondaryTileset->metatileAttributes)[secIdx];
+        else
+            attribute = ((const u16 *)layout->secondaryTileset->metatileAttributes)[secIdx];
+    }
+    else
+    {
+        return 0;
+    }
+
+    return (u8)ExtractMetatileAttribute(attribute, METATILE_ATTRIBUTE_LAYER_TYPE, layout->isFrlg);
+}
+
+void FieldMap_GetExtendedMetatileAt(s32 x, s32 y,
+                                    u16 *outMetatileId, u8 *outLayerType,
+                                    const struct MapLayout **outMapLayout)
 {
     const struct MapLayout *curLayout = gMapHeader.mapLayout;
+    const struct MapLayout *srcLayout = curLayout;
     s32 lx = x - MAP_OFFSET;
     s32 ly = y - MAP_OFFSET;
     u16 metatileId;
@@ -539,15 +581,19 @@ void FieldMap_GetExtendedMetatileAt(s32 x, s32 y, u16 *outMetatileId, u8 *outLay
             *outMetatileId = 0;
         if (outLayerType != NULL)
             *outLayerType = 0;
+        if (outMapLayout != NULL)
+            *outMapLayout = NULL;
         return;
     }
 
     if (lx >= 0 && lx < curLayout->width && ly >= 0 && ly < curLayout->height)
     {
         metatileId = MapGridGetMetatileIdAt(x, y);
+        srcLayout = curLayout;
     }
-    else if (!TryLookupConnectionMetatile(&gMapHeader, lx, ly, 0, &metatileId))
+    else if (!TryLookupConnectionMetatile(&gMapHeader, lx, ly, 0, &metatileId, &srcLayout))
     {
+        srcLayout = curLayout;
         if (curLayout->isFrlg)
         {
             s32 bw = curLayout->borderWidth;
@@ -563,11 +609,13 @@ void FieldMap_GetExtendedMetatileAt(s32 x, s32 y, u16 *outMetatileId, u8 *outLay
         }
     }
 
-    layerType = GetAttributeByMetatileIdAndMapLayout(metatileId, METATILE_ATTRIBUTE_LAYER_TYPE, curLayout->isFrlg);
+    layerType = GetLayerTypeFromLayout(srcLayout, metatileId);
     if (outMetatileId != NULL)
         *outMetatileId = metatileId;
     if (outLayerType != NULL)
         *outLayerType = layerType;
+    if (outMapLayout != NULL)
+        *outMapLayout = srcLayout;
 }
 #endif
 

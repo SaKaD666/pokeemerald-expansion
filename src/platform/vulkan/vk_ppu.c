@@ -4,15 +4,19 @@
 #include <stdlib.h>
 #include <string.h>
 #include "global.h"
+#include "decompress.h"
 #include "field_camera.h"
+#include "fieldmap.h"
 #include "main.h"
 #include "overworld.h"
+#include "palette.h"
 #include "platform/dma.h"
 #include "platform/vk_ppu.h"
 #include "gba_render.comp.spv.h"
 
 _Static_assert(sizeof(struct PpuViewport) == 32, "PpuViewport must match GLSL push_constant layout");
 _Static_assert(sizeof(struct PpuScanlineState) == 144, "PpuScanlineState must match GLSL std430 layout");
+_Static_assert(sizeof(struct VkPpuExtSecHeader) == 3024, "VkPpuExtSecHeader must match GLSL std430 layout");
 
 extern IntrFunc gIntrTable[];
 
@@ -36,6 +40,16 @@ struct VkPpuState
     struct VkPpuMappedBuf oamBuf[VK_PPU_FRAMES_IN_FLIGHT];
     struct VkPpuMappedBuf scanlineBuf[VK_PPU_FRAMES_IN_FLIGHT];
     struct VkPpuMappedBuf extTilemapBuf[VK_PPU_FRAMES_IN_FLIGHT];
+    struct VkPpuMappedBuf extSecBuf[VK_PPU_FRAMES_IN_FLIGHT];
+};
+
+struct VkPpuExtSecSlot
+{
+    const struct Tileset *tileset;
+    uint32_t              numPrimaryTiles;
+    uint32_t              numPrimaryPals;
+    uint32_t              lastUsedFrame;
+    bool                  valid;
 };
 
 static struct VkPpuState        sPpu;
@@ -44,6 +58,160 @@ static uint8_t                  sVramSnapshot[VRAM_SIZE];
 static uint8_t                  sPlttSnapshot[PLTT_SIZE];
 static uint8_t                  sOamSnapshot[OAM_SIZE];
 static uint16_t                 sExtTilemapSnapshot[VK_PPU_EXT_MAP_LAYERS * VK_PPU_EXT_MAP_W * VK_PPU_EXT_MAP_H];
+static struct VkPpuExtSecSlot   sExtSecCache[VK_PPU_EXT_SEC_MAX_SLOTS];
+static uint8_t                  sExtSecTiles[VK_PPU_EXT_SEC_MAX_SLOTS][VK_PPU_EXT_SEC_TILE_BYTES];
+static struct VkPpuExtSecHeader sExtSecHeader;
+static uint32_t                 sExtSecTilesDirtyMask[VK_PPU_FRAMES_IN_FLIGHT];
+static uint32_t                 sExtSecFrameCounter = 0;
+
+static u8 ResolveExtSecSlot(const struct MapLayout *srcLayout, void *userData)
+{
+    const struct Tileset *sec;
+    uint32_t i;
+    uint32_t chosen = 0u;
+    uint32_t oldestFrame = UINT32_MAX;
+    uint32_t numPrimaryTiles;
+    uint32_t numSecTiles;
+    (void)userData;
+
+    if (srcLayout == NULL || srcLayout->secondaryTileset == NULL || srcLayout->secondaryTileset->tiles == NULL)
+        return 0;
+
+    sec = srcLayout->secondaryTileset;
+    for (i = 0; i < VK_PPU_EXT_SEC_MAX_SLOTS; i++)
+    {
+        if (sExtSecCache[i].valid && sExtSecCache[i].tileset == sec)
+        {
+            sExtSecCache[i].lastUsedFrame = sExtSecFrameCounter;
+            return (u8)(i + 1u);
+        }
+    }
+
+    for (i = 0; i < VK_PPU_EXT_SEC_MAX_SLOTS; i++)
+    {
+        if (!sExtSecCache[i].valid)
+        {
+            chosen = i;
+            break;
+        }
+        if (sExtSecCache[i].lastUsedFrame < oldestFrame)
+        {
+            oldestFrame = sExtSecCache[i].lastUsedFrame;
+            chosen = i;
+        }
+    }
+
+    numPrimaryTiles = GetNumTilesInPrimary(srcLayout);
+    numSecTiles = (NUM_TILES_TOTAL > numPrimaryTiles) ? (NUM_TILES_TOTAL - numPrimaryTiles) : 0u;
+    if (numSecTiles > 512u)
+        numSecTiles = 512u;
+
+    memset(sExtSecTiles[chosen], 0, VK_PPU_EXT_SEC_TILE_BYTES);
+    if (numSecTiles > 0u)
+    {
+        uint32_t copyBytes = numSecTiles * 32u;
+        if (!sec->isCompressed)
+        {
+            memcpy(sExtSecTiles[chosen], sec->tiles, copyBytes);
+        }
+        else
+        {
+            u32 decompSize = GetDecompressedDataSize(sec->tiles);
+            if (decompSize > 0u && decompSize <= VK_PPU_EXT_SEC_TILE_BYTES)
+            {
+                DecompressDataWithHeaderWram(sec->tiles, sExtSecTiles[chosen]);
+            }
+            else if (decompSize > VK_PPU_EXT_SEC_TILE_BYTES)
+            {
+                void *tmp = malloc(decompSize);
+                if (tmp != NULL)
+                {
+                    DecompressDataWithHeaderWram(sec->tiles, tmp);
+                    memcpy(sExtSecTiles[chosen], tmp, copyBytes);
+                    free(tmp);
+                }
+            }
+        }
+    }
+
+    sExtSecCache[chosen].tileset         = sec;
+    sExtSecCache[chosen].numPrimaryTiles = numPrimaryTiles;
+    sExtSecCache[chosen].numPrimaryPals  = GetNumPalsInPrimary(srcLayout);
+    sExtSecCache[chosen].lastUsedFrame   = sExtSecFrameCounter;
+    sExtSecCache[chosen].valid           = true;
+
+    for (i = 0; i < VK_PPU_FRAMES_IN_FLIGHT; i++)
+        sExtSecTilesDirtyMask[i] |= (1u << chosen);
+
+    return (u8)(chosen + 1u);
+}
+
+static void SyncExtSecPalettesForActiveSlots(void)
+{
+    uint32_t i;
+    bool naturalLight = MapHasNaturalLight(gMapHeader.mapType);
+    bool doFade = gPaletteFade.active || (gPaletteFade.y > 0u);
+
+    for (i = 0; i < VK_PPU_EXT_SEC_MAX_SLOTS; i++)
+    {
+        const struct VkPpuExtSecSlot *slot = &sExtSecCache[i];
+        const struct Tileset *sec;
+        uint16_t *dst;
+        uint16_t unfaded[VK_PPU_EXT_SEC_PAL_COLORS];
+        uint32_t numPrimaryPals;
+        uint32_t secPalCount;
+        uint32_t secPalMask = 0u;
+        uint32_t p;
+
+        if (!slot->valid || slot->lastUsedFrame != sExtSecFrameCounter)
+            continue;
+
+        sec = slot->tileset;
+        numPrimaryPals = slot->numPrimaryPals;
+        if (numPrimaryPals >= NUM_PALS_TOTAL || sec == NULL || sec->palettes == NULL)
+        {
+            sExtSecHeader.slotInfo[i] = slot->numPrimaryTiles | (numPrimaryPals << 16);
+            continue;
+        }
+
+        sExtSecHeader.slotInfo[i] = slot->numPrimaryTiles | (numPrimaryPals << 16);
+        secPalCount = NUM_PALS_TOTAL - numPrimaryPals;
+        dst = sExtSecHeader.slotPalettes[i];
+
+        if (sec->isSecondary == TRUE)
+            memcpy(&unfaded[numPrimaryPals * 16u], sec->palettes[numPrimaryPals], secPalCount * PLTT_SIZE_4BPP);
+        else
+            memcpy(&unfaded[numPrimaryPals * 16u], (const u16 *)sec->palettes, secPalCount * PLTT_SIZE_4BPP);
+
+        for (p = numPrimaryPals; p < NUM_PALS_TOTAL; p++)
+            secPalMask |= (1u << p);
+
+        if (naturalLight)
+        {
+            u32 swapMask = ((u32)sec->swapPalettes << numPrimaryPals) & secPalMask;
+            for (p = numPrimaryPals; p < NUM_PALS_TOTAL; p++)
+            {
+                if (swapMask & (1u << p))
+                {
+                    AvgPaletteWeighted(
+                        &((u16 *)sec->palettes)[p * 16u],
+                        &((u16 *)sec->palettes)[((p + 9u) % 16u) * 16u],
+                        &unfaded[p * 16u],
+                        gTimeBlend.altWeight);
+                }
+            }
+            TimeMixPalettes(secPalMask, unfaded, dst,
+                            &gTimeBlend.startBlend, &gTimeBlend.endBlend, gTimeBlend.weight);
+        }
+        else
+        {
+            memcpy(&dst[numPrimaryPals * 16u], &unfaded[numPrimaryPals * 16u], secPalCount * PLTT_SIZE_4BPP);
+        }
+
+        if (doFade)
+            BlendPalettesFine(secPalMask, dst, dst, gPaletteFade.y, gPaletteFade.blendColor);
+    }
+}
 
 static inline int32_t SignExtend28(uint32_t val)
 {
@@ -132,6 +300,11 @@ bool VkPpu_Init(VkPhysicalDevice physicalDevice, VkDevice device,
                 VkPipelineCache pipelineCache, VkImageView outStorageView)
 {
     memset(&sPpu, 0, sizeof(sPpu));
+    memset(sExtSecCache, 0, sizeof(sExtSecCache));
+    memset(&sExtSecHeader, 0, sizeof(sExtSecHeader));
+    for (uint32_t i = 0; i < VK_PPU_FRAMES_IN_FLIGHT; i++)
+        sExtSecTilesDirtyMask[i] = 0xFu;
+    sExtSecFrameCounter = 0;
 
     for (uint32_t i = 0; i < VK_PPU_FRAMES_IN_FLIGHT; i++)
     {
@@ -139,7 +312,8 @@ bool VkPpu_Init(VkPhysicalDevice physicalDevice, VkDevice device,
             || !CreateMappedStorageBuffer(physicalDevice, device, PLTT_SIZE, &sPpu.plttBuf[i])
             || !CreateMappedStorageBuffer(physicalDevice, device, OAM_SIZE, &sPpu.oamBuf[i])
             || !CreateMappedStorageBuffer(physicalDevice, device, sizeof(sScanlineSnapshot), &sPpu.scanlineBuf[i])
-            || !CreateMappedStorageBuffer(physicalDevice, device, VK_PPU_EXT_MAP_BYTES, &sPpu.extTilemapBuf[i]))
+            || !CreateMappedStorageBuffer(physicalDevice, device, VK_PPU_EXT_MAP_BYTES, &sPpu.extTilemapBuf[i])
+            || !CreateMappedStorageBuffer(physicalDevice, device, VK_PPU_EXT_SEC_TOTAL_BYTES, &sPpu.extSecBuf[i]))
         {
             fprintf(stderr, "VkPpu: failed to allocate SSBOs for frame %u\n", i);
             VkPpu_Shutdown(device);
@@ -147,17 +321,18 @@ bool VkPpu_Init(VkPhysicalDevice physicalDevice, VkDevice device,
         }
     }
 
-    VkDescriptorSetLayoutBinding bindings[6] = {
+    VkDescriptorSetLayoutBinding bindings[7] = {
         { .binding = 0, .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .descriptorCount = 1, .stageFlags = VK_SHADER_STAGE_COMPUTE_BIT },
         { .binding = 1, .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .descriptorCount = 1, .stageFlags = VK_SHADER_STAGE_COMPUTE_BIT },
         { .binding = 2, .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .descriptorCount = 1, .stageFlags = VK_SHADER_STAGE_COMPUTE_BIT },
         { .binding = 3, .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .descriptorCount = 1, .stageFlags = VK_SHADER_STAGE_COMPUTE_BIT },
         { .binding = 4, .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,  .descriptorCount = 1, .stageFlags = VK_SHADER_STAGE_COMPUTE_BIT },
         { .binding = 5, .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .descriptorCount = 1, .stageFlags = VK_SHADER_STAGE_COMPUTE_BIT },
+        { .binding = 6, .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .descriptorCount = 1, .stageFlags = VK_SHADER_STAGE_COMPUTE_BIT },
     };
     VkDescriptorSetLayoutCreateInfo dslInfo = {
         .sType        = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
-        .bindingCount = 6,
+        .bindingCount = 7,
         .pBindings    = bindings,
     };
     if (vkCreateDescriptorSetLayout(device, &dslInfo, NULL, &sPpu.descLayout) != VK_SUCCESS)
@@ -219,7 +394,7 @@ bool VkPpu_Init(VkPhysicalDevice physicalDevice, VkDevice device,
     }
 
     VkDescriptorPoolSize poolSizes[2] = {
-        { .type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .descriptorCount = 5 * VK_PPU_FRAMES_IN_FLIGHT },
+        { .type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .descriptorCount = 6 * VK_PPU_FRAMES_IN_FLIGHT },
         { .type = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,  .descriptorCount = VK_PPU_FRAMES_IN_FLIGHT },
     };
     VkDescriptorPoolCreateInfo poolInfo = {
@@ -258,22 +433,24 @@ bool VkPpu_Init(VkPhysicalDevice physicalDevice, VkDevice device,
     };
     for (uint32_t i = 0; i < VK_PPU_FRAMES_IN_FLIGHT; i++)
     {
-        VkDescriptorBufferInfo bufInfos[5] = {
+        VkDescriptorBufferInfo bufInfos[6] = {
             { .buffer = sPpu.vramBuf[i].buffer,       .offset = 0, .range = VRAM_SIZE },
             { .buffer = sPpu.plttBuf[i].buffer,       .offset = 0, .range = PLTT_SIZE },
             { .buffer = sPpu.oamBuf[i].buffer,        .offset = 0, .range = OAM_SIZE },
             { .buffer = sPpu.scanlineBuf[i].buffer,   .offset = 0, .range = sizeof(sScanlineSnapshot) },
             { .buffer = sPpu.extTilemapBuf[i].buffer, .offset = 0, .range = VK_PPU_EXT_MAP_BYTES },
+            { .buffer = sPpu.extSecBuf[i].buffer,     .offset = 0, .range = VK_PPU_EXT_SEC_TOTAL_BYTES },
         };
-        VkWriteDescriptorSet writes[6] = {
+        VkWriteDescriptorSet writes[7] = {
             { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = sPpu.descSets[i], .dstBinding = 0, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .pBufferInfo = &bufInfos[0] },
             { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = sPpu.descSets[i], .dstBinding = 1, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .pBufferInfo = &bufInfos[1] },
             { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = sPpu.descSets[i], .dstBinding = 2, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .pBufferInfo = &bufInfos[2] },
             { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = sPpu.descSets[i], .dstBinding = 3, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .pBufferInfo = &bufInfos[3] },
             { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = sPpu.descSets[i], .dstBinding = 4, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,  .pImageInfo  = &imgInfo },
             { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = sPpu.descSets[i], .dstBinding = 5, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .pBufferInfo = &bufInfos[4] },
+            { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = sPpu.descSets[i], .dstBinding = 6, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .pBufferInfo = &bufInfos[5] },
         };
-        vkUpdateDescriptorSets(device, 6, writes, 0, NULL);
+        vkUpdateDescriptorSets(device, 7, writes, 0, NULL);
     }
 
     sPpu.initialized = true;
@@ -291,6 +468,7 @@ void VkPpu_Shutdown(VkDevice device)
             DestroyMappedStorageBuffer(device, &sPpu.oamBuf[i]);
             DestroyMappedStorageBuffer(device, &sPpu.scanlineBuf[i]);
             DestroyMappedStorageBuffer(device, &sPpu.extTilemapBuf[i]);
+            DestroyMappedStorageBuffer(device, &sPpu.extSecBuf[i]);
         }
         if (sPpu.descPool != VK_NULL_HANDLE)
             vkDestroyDescriptorPool(device, sPpu.descPool, NULL);
@@ -451,14 +629,18 @@ void VkPpu_CaptureFrame(struct PpuViewport *outViewport,
                 const uint32_t stride = VK_PPU_EXT_MAP_W * VK_PPU_EXT_MAP_H;
                 u8 tileOffX = 0;
                 u8 tileOffY = 0;
+                sExtSecFrameCounter++;
                 if (FieldCamera_FillExtendedTilemaps(
                         sExtTilemapSnapshot,
                         sExtTilemapSnapshot + stride,
                         sExtTilemapSnapshot + 2u * stride,
+                        sExtSecHeader.metaSlots,
                         VK_PPU_EXT_MAP_W, VK_PPU_EXT_MAP_H,
                         VK_PPU_EXT_MAP_ORIGIN_META_X, VK_PPU_EXT_MAP_ORIGIN_META_Y,
-                        &tileOffX, &tileOffY))
+                        &tileOffX, &tileOffY,
+                        ResolveExtSecSlot, NULL))
                 {
+                    SyncExtSecPalettesForActiveSlots();
                     outViewport->extendedMask    = bgExtMask;
                     outViewport->extOriginPacked = ((uint32_t)(tileOffX * 8u) & 0xFFu)
                                                  | (((uint32_t)(tileOffY * 8u) & 0xFFu) << 8);
@@ -497,7 +679,20 @@ void VkPpu_UploadAndRecord(VkCommandBuffer cmd, uint32_t frameIdx,
     memcpy(sPpu.scanlineBuf[slot].mapping, sScanlineSnapshot,
            scanlineCount * sizeof(struct PpuScanlineState));
     if (viewport->extendedMask != 0u)
+    {
         memcpy(sPpu.extTilemapBuf[slot].mapping, sExtTilemapSnapshot, VK_PPU_EXT_MAP_BYTES);
+        memcpy(sPpu.extSecBuf[slot].mapping, &sExtSecHeader, VK_PPU_EXT_SEC_HEADER_BYTES);
+        if (sExtSecTilesDirtyMask[slot] != 0u)
+        {
+            uint8_t *dstTiles = (uint8_t *)sPpu.extSecBuf[slot].mapping + VK_PPU_EXT_SEC_HEADER_BYTES;
+            for (uint32_t i = 0; i < VK_PPU_EXT_SEC_MAX_SLOTS; i++)
+            {
+                if (sExtSecTilesDirtyMask[slot] & (1u << i))
+                    memcpy(dstTiles + i * VK_PPU_EXT_SEC_TILE_BYTES, sExtSecTiles[i], VK_PPU_EXT_SEC_TILE_BYTES);
+            }
+            sExtSecTilesDirtyMask[slot] = 0u;
+        }
+    }
 
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, sPpu.pipeline);
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, sPpu.pipelineLayout,

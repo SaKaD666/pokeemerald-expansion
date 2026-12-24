@@ -51,6 +51,13 @@ layout(std430, set = 0, binding = 2) readonly buffer OamBuffer  { uint oam[];  }
 layout(std430, set = 0, binding = 3) readonly buffer ScanlineBuffer { ScanlineState scanlines[]; };
 layout(rgba8,  set = 0, binding = 4) writeonly uniform image2D outImage;
 layout(std430, set = 0, binding = 5) readonly buffer ExtTilemapBuffer { uint extTilemaps[]; };
+layout(std430, set = 0, binding = 6) readonly buffer ExtSecBuffer
+{
+    uint slotInfo[4];
+    uint metaSlots[240];
+    uint slotPalettes[512];
+    uint slotTiles[16384];
+} extSec;
 
 const uint EXT_MAP_W        = 80u;
 const uint EXT_MAP_H        = 48u;
@@ -130,6 +137,27 @@ uint ReadExtTilemapU16(int bg, uint tileX, uint tileY)
     return ((idx & 1u) != 0u) ? (word >> 16) : (word & 0xFFFFu);
 }
 
+uint ReadExtMetaSlot(uint metaX, uint metaY)
+{
+    uint mIdx = metaY * 40u + metaX;
+    uint word = extSec.metaSlots[mIdx >> 2];
+    return (word >> ((mIdx & 3u) * 8u)) & 0xFFu;
+}
+
+uint ReadExtSecTileU8(uint slotIdx, uint byteOff)
+{
+    uint absByte = slotIdx * 16384u + byteOff;
+    uint word    = extSec.slotTiles[absByte >> 2];
+    return (word >> ((absByte & 3u) * 8u)) & 0xFFu;
+}
+
+uint ReadExtSecPalU16(uint slotIdx, uint colorIdx)
+{
+    uint u16Idx = slotIdx * 256u + colorIdx;
+    uint word   = extSec.slotPalettes[u16Idx >> 1];
+    return ((u16Idx & 1u) != 0u) ? (word >> 16) : (word & 0xFFFFu);
+}
+
 bool SampleBgText(int bg, int sy, int x, int y, uint cnt, out uint outColor)
 {
     uint charBase   = ((cnt >> 2) & 3u) * 0x4000u;
@@ -151,11 +179,48 @@ bool SampleBgText(int bg, int sy, int x, int y, uint cnt, out uint outColor)
         bool vFlip   = (entry & (1u << 11)) != 0u;
         uint tx      = hFlip ? (7u - (uint(mapX) & 7u)) : (uint(mapX) & 7u);
         uint ty      = vFlip ? (7u - (uint(mapY) & 7u)) : (uint(mapY) & 7u);
+        uint metaX   = uint(mapX) >> 4;
+        uint metaY   = uint(mapY) >> 4;
+        uint slot    = ReadExtMetaSlot(metaX, metaY);
+        uint byteVal;
+
+        if (slot > 0u && slot <= 4u)
+        {
+            uint slotIdx      = slot - 1u;
+            uint info         = extSec.slotInfo[slotIdx];
+            uint primaryTiles = info & 0xFFFFu;
+            uint primaryPals  = info >> 16;
+
+            if (tileNum >= primaryTiles)
+            {
+                uint secTile = tileNum - primaryTiles;
+                if (secTile >= 512u)
+                    return false;
+                byteVal = ReadExtSecTileU8(slotIdx, secTile * 32u + ty * 4u + (tx >> 1));
+            }
+            else
+            {
+                uint addr = charBase + tileNum * 32u + ty * 4u + (tx >> 1);
+                if (addr >= 0x10000u)
+                    return false;
+                byteVal = ReadVramU8(addr);
+            }
+
+            uint pix = ((tx & 1u) != 0u) ? (byteVal >> 4) : (byteVal & 0xFu);
+            if (pix == 0u)
+                return false;
+            uint palNum = (entry >> 12) & 0xFu;
+            if (palNum >= primaryPals && palNum < 13u)
+                outColor = ReadExtSecPalU16(slotIdx, palNum * 16u + pix);
+            else
+                outColor = ReadPlttU16((palNum * 16u + pix) * 2u);
+            return true;
+        }
 
         uint addr = charBase + tileNum * 32u + ty * 4u + (tx >> 1);
         if (addr >= 0x10000u)
             return false;
-        uint byteVal = ReadVramU8(addr);
+        byteVal = ReadVramU8(addr);
         uint pix = ((tx & 1u) != 0u) ? (byteVal >> 4) : (byteVal & 0xFu);
         if (pix == 0u)
             return false;

@@ -22,6 +22,24 @@
 #define VK_PPU_EXT_MAP_ORIGIN_META_Y 6
 #define VK_PPU_EXT_MAP_BYTES         (VK_PPU_EXT_MAP_LAYERS * VK_PPU_EXT_MAP_W * VK_PPU_EXT_MAP_H * sizeof(uint16_t))
 
+#define VK_PPU_EXT_META_W            (VK_PPU_EXT_MAP_W / 2u)
+#define VK_PPU_EXT_META_H            (VK_PPU_EXT_MAP_H / 2u)
+#define VK_PPU_EXT_META_COUNT        (VK_PPU_EXT_META_W * VK_PPU_EXT_META_H)
+#define VK_PPU_EXT_SEC_MAX_SLOTS     4u
+#define VK_PPU_EXT_SEC_TILE_BYTES    (512u * 32u)
+#define VK_PPU_EXT_SEC_PAL_COLORS    256u
+#define VK_PPU_EXT_SEC_PAL_BYTES     (VK_PPU_EXT_SEC_PAL_COLORS * sizeof(uint16_t))
+
+struct VkPpuExtSecHeader
+{
+    uint32_t slotInfo[VK_PPU_EXT_SEC_MAX_SLOTS];
+    uint8_t  metaSlots[VK_PPU_EXT_META_COUNT];
+    uint16_t slotPalettes[VK_PPU_EXT_SEC_MAX_SLOTS][VK_PPU_EXT_SEC_PAL_COLORS];
+};
+
+#define VK_PPU_EXT_SEC_HEADER_BYTES  sizeof(struct VkPpuExtSecHeader)
+#define VK_PPU_EXT_SEC_TOTAL_BYTES   (VK_PPU_EXT_SEC_HEADER_BYTES + VK_PPU_EXT_SEC_MAX_SLOTS * VK_PPU_EXT_SEC_TILE_BYTES)
+
 struct PpuViewport
 {
     uint32_t outW;
