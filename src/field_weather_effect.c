@@ -1,4 +1,12 @@
 #include "global.h"
+#ifdef PORTABLE
+#include "platform/video.h"
+static inline bool8 Weather_GetExtendedViewport(s32 *vw, s32 *vh, s32 *offX, s32 *offY)
+{
+    Video_GetActiveViewport(vw, vh, offX, offY);
+    return (*vw > DISPLAY_WIDTH || *vh > DISPLAY_HEIGHT);
+}
+#endif
 #include "battle_anim.h"
 #include "event_object_movement.h"
 #include "fieldmap.h"
@@ -569,6 +577,30 @@ static void StartRainSpriteFall(struct Sprite *sprite)
 
     numFallingFrames = sRainSpriteFallingDurations[gWeatherPtr->isDownpour][0];
 
+#ifdef PORTABLE
+    {
+        s32 vw, vh, offX, offY;
+        if (Weather_GetExtendedViewport(&vw, &vh, &offX, &offY))
+        {
+            u32 tilesW = (u32)((vw + 7) / 8);
+            u32 tilesH = (u32)((vh + 7) / 8);
+            u32 pick = ((rand & 0x7FFF0000) >> 16) % (tilesW * tilesH);
+            s32 px = (s32)(pick % tilesW) * 8 - offX;
+            s32 py = (s32)(pick / tilesW) * 8 - offY;
+            sprite->tPosX = (s16)(px << 4);
+            sprite->tPosY = (s16)(py << 4);
+        }
+        else
+        {
+            tileX = sprite->tRandom % 30;
+            tileY = sprite->tRandom / 30;
+            sprite->tPosX = tileX;
+            sprite->tPosX <<= 7;
+            sprite->tPosY = tileY;
+            sprite->tPosY <<= 7;
+        }
+    }
+#else
     tileX = sprite->tRandom % 30;
     sprite->tPosX = tileX * 8; // Useless assignment, leftover from before fixed-point values were used
 
@@ -580,6 +612,7 @@ static void StartRainSpriteFall(struct Sprite *sprite)
 
     sprite->tPosY = tileY;
     sprite->tPosY <<= 7; // This is tileX * 8, using a fixed-point value with 4 decimal places
+#endif
 
     // "Rewind" the rain sprites, from their ending position.
     sprite->tPosX -= sRainSpriteMovement[gWeatherPtr->isDownpour][0] * numFallingFrames;
@@ -601,12 +634,25 @@ static void UpdateRainSprite(struct Sprite *sprite)
         sprite->x = sprite->tPosX >> 4;
         sprite->y = sprite->tPosY >> 4;
 
+#ifdef PORTABLE
+        {
+            s32 vw, vh, offX, offY;
+            Video_GetActiveViewport(&vw, &vh, &offX, &offY);
+            if (sprite->tActive
+             && (sprite->x >= -8 - offX && sprite->x <= DISPLAY_WIDTH + offX + 8)
+             && sprite->y >= -16 - offY && sprite->y <= DISPLAY_HEIGHT + offY + 16)
+                sprite->invisible = FALSE;
+            else
+                sprite->invisible = TRUE;
+        }
+#else
         if (sprite->tActive
          && (sprite->x >= -8 && sprite->x <= DISPLAY_WIDTH + 8)
          && sprite->y >= -16 && sprite->y <= DISPLAY_HEIGHT + 16)
             sprite->invisible = FALSE;
         else
             sprite->invisible = TRUE;
+#endif
 
         if (--sprite->tCounter == 0)
         {
@@ -929,11 +975,23 @@ static bool8 DestroySnowflakeSprite(void)
 static void InitSnowflakeSpriteMovement(struct Sprite *sprite)
 {
     u16 rand;
+#ifdef PORTABLE
+    s32 vw, vh, offX, offY;
+    s32 slice;
+    s32 screenX;
+    Video_GetActiveViewport(&vw, &vh, &offX, &offY);
+    slice = (vw / 8 > 0) ? (vw / 8) : 1;
+    screenX = -offX + ((sprite->tSnowflakeId * 5) & 7) * slice + (s32)(Random() % slice);
+    sprite->x = (s16)(screenX - (gSpriteCoordOffsetX + sprite->centerToCornerVecX));
+    sprite->y = (s16)(-3 - offY - (gSpriteCoordOffsetY + sprite->centerToCornerVecY));
+    sprite->tPosY = 0;
+#else
     u16 x = ((sprite->tSnowflakeId * 5) & 7) * 30 + (Random() % 30);
 
     sprite->y = -3 - (gSpriteCoordOffsetY + sprite->centerToCornerVecY);
     sprite->x = x - (gSpriteCoordOffsetX + sprite->centerToCornerVecX);
     sprite->tPosY = sprite->y * 128;
+#endif
     sprite->x2 = 0;
     rand = Random();
     sprite->tDeltaY = (rand & 3) * 5 + 64;
@@ -959,6 +1017,28 @@ static void UNUSED WaitSnowflakeSprite(struct Sprite *sprite)
 
 static void UpdateSnowflakeSprite(struct Sprite *sprite)
 {
+#ifdef PORTABLE
+    s32 vw, vh, offX, offY;
+    s32 screenX, screenY;
+    Video_GetActiveViewport(&vw, &vh, &offX, &offY);
+
+    sprite->tPosY += sprite->tDeltaY;
+    sprite->y += (sprite->tPosY >> 7);
+    sprite->tPosY &= 0x7F;
+    sprite->tWaveIndex = (sprite->tWaveIndex + sprite->tWaveDelta) & 0xFF;
+    sprite->x2 = gSineTable[sprite->tWaveIndex] / 64;
+
+    screenX = sprite->x + sprite->centerToCornerVecX + gSpriteCoordOffsetX;
+    screenY = sprite->y + sprite->centerToCornerVecY + gSpriteCoordOffsetY;
+    if (screenX < -3 - offX)
+        sprite->x = (s16)(DISPLAY_WIDTH + offX + 2 - (gSpriteCoordOffsetX + sprite->centerToCornerVecX));
+    else if (screenX > DISPLAY_WIDTH + offX + 2)
+        sprite->x = (s16)(-3 - offX - (gSpriteCoordOffsetX + sprite->centerToCornerVecX));
+    if (screenY > DISPLAY_HEIGHT + offY + 6)
+        sprite->y = (s16)(-6 - offY - (gSpriteCoordOffsetY + sprite->centerToCornerVecY));
+    else if (screenY < -6 - offY)
+        sprite->y = (s16)(DISPLAY_HEIGHT + offY + 6 - (gSpriteCoordOffsetY + sprite->centerToCornerVecY));
+#else
     s16 x;
 
     sprite->tPosY += sprite->tDeltaY;
@@ -975,6 +1055,7 @@ static void UpdateSnowflakeSprite(struct Sprite *sprite)
         sprite->x = 242 - (gSpriteCoordOffsetX + sprite->centerToCornerVecX);
     else if (x > 242)
         sprite->x = -3 - (gSpriteCoordOffsetX + sprite->centerToCornerVecX);
+#endif
 }
 
 #undef tPosY
@@ -1460,6 +1541,17 @@ bool8 FogHorizontal_Finish(void)
 static void FogHorizontalSpriteCallback(struct Sprite *sprite)
 {
     sprite->y2 = (u8)gSpriteCoordOffsetY;
+#ifdef VIDEO_BACKEND_VULKAN
+    {
+        s32 vw, vh, offX, offY;
+        if (Weather_GetExtendedViewport(&vw, &vh, &offX, &offY))
+        {
+            sprite->x = gWeatherPtr->fogHScrollPosX + 32 + sprite->tSpriteColumn * 64;
+            Sprite_SetFrameExtFlags(sprite, VK_PPU_OAM_EXT_WRAP_320x256);
+            return;
+        }
+    }
+#endif
     sprite->x = gWeatherPtr->fogHScrollPosX + 32 + sprite->tSpriteColumn * 64;
     if (sprite->x >= DISPLAY_WIDTH + 32)
     {
@@ -1554,9 +1646,25 @@ void Ash_InitAll(void)
 
 void Ash_Main(void)
 {
+#ifdef VIDEO_BACKEND_VULKAN
+    {
+        s32 vw, vh, offX, offY;
+        if (Weather_GetExtendedViewport(&vw, &vh, &offX, &offY))
+        {
+            gWeatherPtr->ashBaseSpritesX = gSpriteCoordOffsetX & 0xFF;
+        }
+        else
+        {
+            gWeatherPtr->ashBaseSpritesX = gSpriteCoordOffsetX & 0x1FF;
+            while (gWeatherPtr->ashBaseSpritesX >= DISPLAY_WIDTH)
+                gWeatherPtr->ashBaseSpritesX -= DISPLAY_WIDTH;
+        }
+    }
+#else
     gWeatherPtr->ashBaseSpritesX = gSpriteCoordOffsetX & 0x1FF;
     while (gWeatherPtr->ashBaseSpritesX >= DISPLAY_WIDTH)
         gWeatherPtr->ashBaseSpritesX -= DISPLAY_WIDTH;
+#endif
 
     switch (gWeatherPtr->initStep)
     {
@@ -1717,6 +1825,17 @@ static void UpdateAshSprite(struct Sprite *sprite)
     }
 
     sprite->y = gSpriteCoordOffsetY + sprite->tOffsetY;
+#ifdef VIDEO_BACKEND_VULKAN
+    {
+        s32 vw, vh, offX, offY;
+        if (Weather_GetExtendedViewport(&vw, &vh, &offX, &offY))
+        {
+            sprite->x = gWeatherPtr->ashBaseSpritesX + 32 + sprite->tSpriteColumn * 64;
+            Sprite_SetFrameExtFlags(sprite, VK_PPU_OAM_EXT_WRAP_320x256);
+            return;
+        }
+    }
+#endif
     sprite->x = gWeatherPtr->ashBaseSpritesX + 32 + sprite->tSpriteColumn * 64;
     if (sprite->x >= DISPLAY_WIDTH + 32)
     {
@@ -1926,6 +2045,17 @@ static void DestroyFogDiagonalSprites(void)
 static void UpdateFogDiagonalSprite(struct Sprite *sprite)
 {
     sprite->y2 = gWeatherPtr->fogDPosY;
+#ifdef VIDEO_BACKEND_VULKAN
+    {
+        s32 vw, vh, offX, offY;
+        if (Weather_GetExtendedViewport(&vw, &vh, &offX, &offY))
+        {
+            sprite->x = gWeatherPtr->fogDBaseSpritesX + 32 + sprite->tSpriteColumn * 64;
+            Sprite_SetFrameExtFlags(sprite, VK_PPU_OAM_EXT_WRAP_320x256);
+            return;
+        }
+    }
+#endif
     sprite->x = gWeatherPtr->fogDBaseSpritesX + 32 + sprite->tSpriteColumn * 64;
     if (sprite->x >= DISPLAY_WIDTH + 32)
     {
@@ -2178,7 +2308,16 @@ static void CreateSwirlSandstormSprites(void)
     {
         for (i = 0; i < NUM_SWIRL_SANDSTORM_SPRITES; i++)
         {
+#ifdef PORTABLE
+            s32 vw, vh, offX, offY;
+            s32 swirlX, swirlY;
+            Video_GetActiveViewport(&vw, &vh, &offX, &offY);
+            swirlX = -offX + ((s32)i * vw) / NUM_SWIRL_SANDSTORM_SPRITES + vw / (NUM_SWIRL_SANDSTORM_SPRITES * 2);
+            swirlY = DISPLAY_HEIGHT + offY + 48;
+            spriteId = CreateSpriteAtEndUnchecked(&sSandstormSpriteTemplate, (s16)swirlX, (s16)swirlY, 1);
+#else
             spriteId = CreateSpriteAtEndUnchecked(&sSandstormSpriteTemplate, i * 48 + 24, 208, 1);
+#endif
             if (spriteId != MAX_SPRITES)
             {
                 gWeatherPtr->sprites.s2.sandstormSprites2[i] = &gSprites[spriteId];
@@ -2205,6 +2344,17 @@ static void CreateSwirlSandstormSprites(void)
 static void UpdateSandstormSprite(struct Sprite *sprite)
 {
     sprite->y2 = gWeatherPtr->sandstormPosY;
+#ifdef VIDEO_BACKEND_VULKAN
+    {
+        s32 vw, vh, offX, offY;
+        if (Weather_GetExtendedViewport(&vw, &vh, &offX, &offY))
+        {
+            sprite->x = gWeatherPtr->sandstormBaseSpritesX + 32 + sprite->tSpriteColumn * 64;
+            Sprite_SetFrameExtFlags(sprite, VK_PPU_OAM_EXT_WRAP_320x256);
+            return;
+        }
+    }
+#endif
     sprite->x = gWeatherPtr->sandstormBaseSpritesX + 32 + sprite->tSpriteColumn * 64;
     if (sprite->x >= DISPLAY_WIDTH + 32)
     {
@@ -2223,11 +2373,23 @@ static void UpdateSandstormSwirlSprite(struct Sprite *sprite)
 {
     u32 x, y;
 
+#ifdef PORTABLE
+    {
+        s32 vw, vh, offX, offY;
+        Video_GetActiveViewport(&vw, &vh, &offX, &offY);
+        if (--sprite->y < -48 - offY)
+        {
+            sprite->y = (s16)(DISPLAY_HEIGHT + offY + 48);
+            sprite->tRadius = 4;
+        }
+    }
+#else
     if (--sprite->y < -48)
     {
         sprite->y = DISPLAY_HEIGHT + 48;
         sprite->tRadius = 4;
     }
+#endif
 
     x = sprite->tRadius * gSineTable[sprite->tWaveIndex];
     y = sprite->tRadius * gSineTable[sprite->tWaveIndex + 0x40];

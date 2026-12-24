@@ -60,8 +60,9 @@ layout(std430, set = 0, binding = 6) readonly buffer ExtSecBuffer
 } extSec;
 layout(std430, set = 0, binding = 7) readonly buffer OamExtBuffer { uint oamExt[]; };
 
-const uint OAM_EXT_VALID    = 1u << 0;
-const uint OAM_EXT_HIDDEN   = 1u << 1;
+const uint OAM_EXT_VALID        = 1u << 0;
+const uint OAM_EXT_HIDDEN       = 1u << 1;
+const uint OAM_EXT_WRAP_320x256 = 1u << 2;
 
 const uint PPU_FLAG_EXTENDED_VIEW = 1u << 0;
 const uint PPU_FLAG_CLIP_BG0_SAFE = 1u << 1;
@@ -75,10 +76,17 @@ shared uint  sPltt[256];
 shared uint  sOam[256];
 shared uint  sOamExt[256];
 
-bool DecodeSpritePos(uint idx, uint a0, uint a1, out int outX, out int outY, out bool outIsExt)
+int ModPos(int v, int m)
+{
+    int r = v % m;
+    return (r < 0) ? (r + m) : r;
+}
+
+bool DecodeSpritePos(uint idx, uint a0, uint a1, out int outX, out int outY, out bool outIsExt, out bool outWrap320x256)
 {
     int rawX = int(a1 & 0x1FFu);
     int rawY = int(a0 & 0xFFu);
+    outWrap320x256 = false;
     if ((vp.flags & PPU_FLAG_EXTENDED_VIEW) != 0u)
     {
         uint posPacked = sOamExt[idx * 2u];
@@ -99,6 +107,7 @@ bool DecodeSpritePos(uint idx, uint a0, uint a1, out int outX, out int outY, out
                 outX = extX;
                 outY = extY;
                 outIsExt = true;
+                outWrap320x256 = (flags & OAM_EXT_WRAP_320x256) != 0u;
                 return true;
             }
         }
@@ -409,11 +418,18 @@ bool SampleTopSprite(int sy, int x, int y, bool obj1D,
                 }
 
                 int spriteX, spriteY;
-                bool isExtPos;
-                if (!DecodeSpritePos(i, a0, a1, spriteX, spriteY, isExtPos))
+                bool isExtPos, wrap320x256;
+                if (!DecodeSpritePos(i, a0, a1, spriteX, spriteY, isExtPos, wrap320x256))
                     continue;
                 int tx, ty;
-                if (isExtPos)
+                if (wrap320x256)
+                {
+                    tx = ModPos(sprX - spriteX, 320);
+                    ty = ModPos(sprY - spriteY, 256);
+                    if (tx >= boxW || ty >= boxH)
+                        continue;
+                }
+                else if (isExtPos)
                 {
                     tx = sprX - spriteX;
                     ty = sprY - spriteY;
@@ -537,11 +553,18 @@ bool SampleObjWinAt(int sy, int x, int y, uint dispcnt)
             }
 
             int spriteX, spriteY;
-            bool isExtPos;
-            if (!DecodeSpritePos(i, a0, a1, spriteX, spriteY, isExtPos))
+            bool isExtPos, wrap320x256;
+            if (!DecodeSpritePos(i, a0, a1, spriteX, spriteY, isExtPos, wrap320x256))
                 continue;
             int tx, ty;
-            if (isExtPos)
+            if (wrap320x256)
+            {
+                tx = ModPos(sprX - spriteX, 320);
+                ty = ModPos(sprY - spriteY, 256);
+                if (tx >= boxW || ty >= boxH)
+                    continue;
+            }
+            else if (isExtPos)
             {
                 tx = sprX - spriteX;
                 ty = sprY - spriteY;
@@ -759,14 +782,23 @@ void main()
             int boxW = doubleSize ? (w * 2) : w;
             int boxH = doubleSize ? (h * 2) : h;
             int sx, sy;
-            bool isExtPos;
-            if (DecodeSpritePos(tid, a0, a1, sx, sy, isExtPos))
+            bool isExtPos, wrap320x256;
+            if (DecodeSpritePos(tid, a0, a1, sx, sy, isExtPos, wrap320x256))
             {
                 int mosPadX = ((a0 & (1u << 12)) != 0u) ? int(sWgObjMosX) : 0;
                 int mosPadY = ((a0 & (1u << 12)) != 0u) ? int(sWgObjMosY) : 0;
 
                 bool hitX, hitY;
-                if (isExtPos)
+                if (wrap320x256)
+                {
+                    int dx = ModPos(sWgBounds.x - sx, 320);
+                    int dy = ModPos(sWgBounds.y - sy, 256);
+                    int spanX = (sWgBounds.z - 1) - sWgBounds.x;
+                    int spanY = (sWgBounds.w - 1) - sWgBounds.y;
+                    hitX = (dx < boxW + mosPadX) || (dx + spanX >= 320);
+                    hitY = (dy < boxH + mosPadY) || (dy + spanY >= 256);
+                }
+                else if (isExtPos)
                 {
                     hitX = (sx + boxW + mosPadX > sWgBounds.x && sx < sWgBounds.z);
                     hitY = (sy + boxH + mosPadY > sWgBounds.y && sy < sWgBounds.w);

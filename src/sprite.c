@@ -97,7 +97,16 @@ static void DoLoadSpritePalette(const u16 *src, u16 paletteOffset);
 static void UpdateSpriteMatrixAnchorPos(struct Sprite *, s32, s32);
 static bool32 AddToOamBuffer(u8 *oamIndex, const struct OamData *oam, bool32 copyToObjWin);
 #ifdef VIDEO_BACKEND_VULKAN
-static bool8 AddSpriteToOamBufferExt(struct Sprite *sprite, u8 *oamIndex, s32 trueX, s32 trueY);
+static uint32_t sSpriteFrameExtFlags[MAX_SPRITES];
+
+void Sprite_SetFrameExtFlags(const struct Sprite *sprite, uint32_t flags)
+{
+    ptrdiff_t idx = sprite - gSprites;
+    if (idx >= 0 && idx < MAX_SPRITES)
+        sSpriteFrameExtFlags[idx] |= flags;
+}
+
+static bool8 AddSpriteToOamBufferExt(struct Sprite *sprite, u8 *oamIndex, s32 trueX, s32 trueY, uint32_t extraFlags);
 #endif
 
 typedef void (*AnimFunc)(struct Sprite *);
@@ -438,7 +447,7 @@ void BuildOamBuffer(void)
     {
         u32 idx = spritePriorities[i] & 0xFF;
 #ifdef VIDEO_BACKEND_VULKAN
-        if (AddSpriteToOamBufferExt(&gSprites[idx], &oamIndex, trueX[idx], trueY[idx]))
+        if (AddSpriteToOamBufferExt(&gSprites[idx], &oamIndex, trueX[idx], trueY[idx], sSpriteFrameExtFlags[idx]))
             break;
 #else
         if (AddSpriteToOamBuffer(&gSprites[idx], &oamIndex))
@@ -469,6 +478,9 @@ void BuildOamBuffer(void)
 
     gMain.oamLoadDisabled = oamLoadDisabled;
     sShouldProcessSpriteCopyRequests = TRUE;
+#ifdef VIDEO_BACKEND_VULKAN
+    memset(sSpriteFrameExtFlags, 0, sizeof(sSpriteFrameExtFlags));
+#endif
 }
 
 static inline void InsertionSort(u32 *spritePriorities, s32 n)
@@ -1983,13 +1995,13 @@ static bool32 AddToOamBuffer(u8 *oamIndex, const struct OamData *oam, bool32 cop
 }
 
 #ifdef VIDEO_BACKEND_VULKAN
-static bool32 AddToOamBufferExt(u8 *oamIndex, const struct OamData *oam, bool32 copyToObjWin, s32 trueX, s32 trueY)
+static bool32 AddToOamBufferExt(u8 *oamIndex, const struct OamData *oam, bool32 copyToObjWin, s32 trueX, s32 trueY, uint32_t extraFlags)
 {
     if (*oamIndex >= gOamLimit)
         return TRUE;
 
     gMain.oamBuffer[*oamIndex] = *oam;
-    VkPpu_OamExtSetEntry(*oamIndex, trueX, trueY, VK_PPU_OAM_EXT_VALID);
+    VkPpu_OamExtSetEntry(*oamIndex, trueX, trueY, VK_PPU_OAM_EXT_VALID | extraFlags);
     (*oamIndex)++;
 
     if (copyToObjWin)
@@ -1998,14 +2010,14 @@ static bool32 AddToOamBufferExt(u8 *oamIndex, const struct OamData *oam, bool32 
             return TRUE;
         gMain.oamBuffer[*oamIndex] = *oam;
         gMain.oamBuffer[*oamIndex].objMode = ST_OAM_OBJ_WINDOW;
-        VkPpu_OamExtSetEntry(*oamIndex, trueX, trueY, VK_PPU_OAM_EXT_VALID);
+        VkPpu_OamExtSetEntry(*oamIndex, trueX, trueY, VK_PPU_OAM_EXT_VALID | extraFlags);
         (*oamIndex)++;
     }
 
     return FALSE;
 }
 
-static bool8 AddSubspritesToOamBufferExt(struct Sprite *sprite, u8 *oamIndex, s32 parentTrueX, s32 parentTrueY)
+static bool8 AddSubspritesToOamBufferExt(struct Sprite *sprite, u8 *oamIndex, s32 parentTrueX, s32 parentTrueY, uint32_t extraFlags)
 {
     const struct SubspriteTable *subspriteTable;
     struct OamData *oam;
@@ -2018,7 +2030,7 @@ static bool8 AddSubspritesToOamBufferExt(struct Sprite *sprite, u8 *oamIndex, s3
 
     if (!subspriteTable || !subspriteTable->subsprites)
     {
-        return AddToOamBufferExt(oamIndex, oam, sprite->copyToObjWin, parentTrueX, parentTrueY);
+        return AddToOamBufferExt(oamIndex, oam, sprite->copyToObjWin, parentTrueX, parentTrueY, extraFlags);
     }
     else
     {
@@ -2061,7 +2073,7 @@ static bool8 AddSubspritesToOamBufferExt(struct Sprite *sprite, u8 *oamIndex, s3
             if (sprite->subspriteMode < SUBSPRITES_IGNORE_PRIORITY)
                 subspriteOam.priority = subspriteTable->subsprites[i].priority;
 
-            if (AddToOamBufferExt(oamIndex, &subspriteOam, sprite->copyToObjWin, subTrueX, subTrueY))
+            if (AddToOamBufferExt(oamIndex, &subspriteOam, sprite->copyToObjWin, subTrueX, subTrueY, extraFlags))
                 return TRUE;
         }
     }
@@ -2069,12 +2081,12 @@ static bool8 AddSubspritesToOamBufferExt(struct Sprite *sprite, u8 *oamIndex, s3
     return FALSE;
 }
 
-static bool8 AddSpriteToOamBufferExt(struct Sprite *sprite, u8 *oamIndex, s32 trueX, s32 trueY)
+static bool8 AddSpriteToOamBufferExt(struct Sprite *sprite, u8 *oamIndex, s32 trueX, s32 trueY, uint32_t extraFlags)
 {
     if (!sprite->subspriteTables || sprite->subspriteMode == SUBSPRITES_OFF)
-        return AddToOamBufferExt(oamIndex, &sprite->oam, sprite->copyToObjWin, trueX, trueY);
+        return AddToOamBufferExt(oamIndex, &sprite->oam, sprite->copyToObjWin, trueX, trueY, extraFlags);
     else
-        return AddSubspritesToOamBufferExt(sprite, oamIndex, trueX, trueY);
+        return AddSubspritesToOamBufferExt(sprite, oamIndex, trueX, trueY, extraFlags);
 }
 #endif
 
