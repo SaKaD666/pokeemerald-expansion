@@ -481,15 +481,16 @@ ifeq ($(TARGET_OS),SWITCH)
 else
   C_SRCS := $(filter-out src/platform/switch.c,$(C_SRCS))
 endif
+ifeq ($(VIDEO_BACKEND),VULKAN)
+  C_SRCS := $(filter-out src/platform/gba_fast_draw.c src/platform/gba_easy_draw.c,$(C_SRCS))
+  VK_PLATFORM_SRCS := $(wildcard $(C_SUBDIR)/platform/vulkan/*.c)
+  C_SRCS := $(sort $(C_SRCS) $(VK_PLATFORM_SRCS))
+else
 ifeq ($(TILE_RENDERER),RENDERER_EASY_DRAW)
   C_SRCS := $(filter-out src/platform/gba_fast_draw.c,$(C_SRCS))
 else ifeq ($(TILE_RENDERER),RENDERER_FAST_DRAW)
   C_SRCS := $(filter-out src/platform/gba_easy_draw.c,$(C_SRCS))
 endif
-ifeq ($(VIDEO_BACKEND),VULKAN)
-  VK_PLATFORM_SRCS := $(wildcard $(C_SUBDIR)/platform/vulkan/*.c)
-  C_SRCS := $(sort $(C_SRCS) $(VK_PLATFORM_SRCS))
-else
   C_SRCS := $(filter-out $(wildcard $(C_SUBDIR)/platform/vulkan/*.c),$(C_SRCS))
 endif
 endif

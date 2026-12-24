@@ -5,6 +5,7 @@ cd "$(dirname "${BASH_SOURCE[0]}")"
 
 TARGET="linux64"
 RENDERER="fast"
+RENDERER_EXPLICIT=0
 VIDEO_BACKEND="CPU"
 TURBO_VK_DIR="$PWD/.cache/deps/turbo-vulkan"
 TURBO_VK_URL="https://github.com/kkozhelin/turbo-switch-vulkan/releases/download/v2.0/turbo-switch-vulkan-v2.0-standard.zip"
@@ -28,13 +29,13 @@ Cibles :
   -switch,  --switch      Build Nintendo Switch (aarch64 / libnx)
   -gba,     --gba         Build ROM GBA native
 
-Renderer (cibles portables uniquement) :
-  -fast, --fast           RENDERER_FAST_DRAW (défaut)
-  -easy, --easy           RENDERER_EASY_DRAW
-
 Backend vidéo (cibles portables uniquement) :
   -cpu,    --cpu          VIDEO_BACKEND=CPU (défaut)
   -vulkan, --vulkan       VIDEO_BACKEND=VULKAN
+
+Renderer (backend CPU uniquement) :
+  -fast, --fast           RENDERER_FAST_DRAW (défaut)
+  -easy, --easy           RENDERER_EASY_DRAW
 
 Optimisation et flags :
   -O0 | -O1 | -O2 | -O3 | -Og
@@ -75,17 +76,7 @@ prompt_interactive() {
     esac
 
     if [[ "$TARGET" != "gba" ]]; then
-        echo "2) Renderer :"
-        echo "   [1] fast (RENDERER_FAST_DRAW, défaut)"
-        echo "   [2] easy (RENDERER_EASY_DRAW)"
-        read -r -p "Choix [1] : " ans_renderer
-        case "${ans_renderer:-1}" in
-            1) RENDERER="fast" ;;
-            2) RENDERER="easy" ;;
-            *) die_usage "Renderer invalide : $ans_renderer" ;;
-        esac
-
-        echo "2b) Backend vidéo :"
+        echo "2) Backend vidéo :"
         echo "   [1] cpu (défaut)"
         echo "   [2] vulkan"
         read -r -p "Choix [1] : " ans_video
@@ -94,6 +85,18 @@ prompt_interactive() {
             2) VIDEO_BACKEND="VULKAN" ;;
             *) die_usage "Backend vidéo invalide : $ans_video" ;;
         esac
+
+        if [[ "$VIDEO_BACKEND" == "CPU" ]]; then
+            echo "2b) Renderer CPU :"
+            echo "   [1] fast (RENDERER_FAST_DRAW, défaut)"
+            echo "   [2] easy (RENDERER_EASY_DRAW)"
+            read -r -p "Choix [1] : " ans_renderer
+            case "${ans_renderer:-1}" in
+                1) RENDERER="fast" ;;
+                2) RENDERER="easy" ;;
+                *) die_usage "Renderer invalide : $ans_renderer" ;;
+            esac
+        fi
     fi
 
     echo "3) Profil :"
@@ -132,8 +135,8 @@ parse_cli() {
             -linux32|--linux32) TARGET="linux32" ;;
             -switch|--switch)   TARGET="switch" ;;
             -gba|--gba)         TARGET="gba" ;;
-            -fast|--fast)       RENDERER="fast" ;;
-            -easy|--easy)       RENDERER="easy" ;;
+            -fast|--fast)       RENDERER="fast"; RENDERER_EXPLICIT=1 ;;
+            -easy|--easy)       RENDERER="easy"; RENDERER_EXPLICIT=1 ;;
             -cpu|--cpu)         VIDEO_BACKEND="CPU" ;;
             -vulkan|--vulkan)   VIDEO_BACKEND="VULKAN" ;;
             -O0|-O1|-O2|-O3|-Og)
@@ -193,6 +196,10 @@ fi
 
 if [[ "$VIDEO_BACKEND" == "VULKAN" && "$TARGET" == "gba" ]]; then
     die_usage "--vulkan n'est pas supporté sur la cible gba."
+fi
+
+if [[ "$VIDEO_BACKEND" == "VULKAN" && "$RENDERER_EXPLICIT" -eq 1 ]]; then
+    echo "Note : -fast/-easy est ignoré avec -vulkan."
 fi
 
 if [[ -z "$O_LEVEL" ]]; then
@@ -290,14 +297,22 @@ case "$TARGET" in
         fi
         ;;
     linux64)
-        make_cmd=(make PORTABLE=1 IS64BIT=1 TARGET_OS=LINUX "TILE_RENDERER=$TILE_RENDERER" "VIDEO_BACKEND=$VIDEO_BACKEND" "O_LEVEL=$O_LEVEL" "LTO=$LTO" "ASAN=$ASAN")
+        make_cmd=(make PORTABLE=1 IS64BIT=1 TARGET_OS=LINUX)
+        if [[ "$VIDEO_BACKEND" == "CPU" ]]; then
+            make_cmd+=("TILE_RENDERER=$TILE_RENDERER")
+        fi
+        make_cmd+=("VIDEO_BACKEND=$VIDEO_BACKEND" "O_LEVEL=$O_LEVEL" "LTO=$LTO" "ASAN=$ASAN")
         if [[ "$DEBUG" -eq 1 ]]; then
             make_cmd+=("DEBUG=1")
         fi
         make_cmd+=(-j"$JOBS" portable)
         ;;
     linux32)
-        make_cmd=(make PORTABLE=1 IS64BIT=0 TARGET_OS=LINUX "TILE_RENDERER=$TILE_RENDERER" "VIDEO_BACKEND=$VIDEO_BACKEND" "O_LEVEL=$O_LEVEL" "LTO=$LTO" "ASAN=$ASAN")
+        make_cmd=(make PORTABLE=1 IS64BIT=0 TARGET_OS=LINUX)
+        if [[ "$VIDEO_BACKEND" == "CPU" ]]; then
+            make_cmd+=("TILE_RENDERER=$TILE_RENDERER")
+        fi
+        make_cmd+=("VIDEO_BACKEND=$VIDEO_BACKEND" "O_LEVEL=$O_LEVEL" "LTO=$LTO" "ASAN=$ASAN")
         if [[ "$DEBUG" -eq 1 ]]; then
             make_cmd+=("DEBUG=1")
         fi
@@ -320,7 +335,11 @@ case "$TARGET" in
             export PATH="$switch_path_prefix:$PATH"
         fi
 
-        make_cmd=(make PORTABLE=1 IS64BIT=1 TARGET_OS=SWITCH "TILE_RENDERER=$TILE_RENDERER" "VIDEO_BACKEND=$VIDEO_BACKEND" "O_LEVEL=$O_LEVEL" "LTO=$LTO")
+        make_cmd=(make PORTABLE=1 IS64BIT=1 TARGET_OS=SWITCH)
+        if [[ "$VIDEO_BACKEND" == "CPU" ]]; then
+            make_cmd+=("TILE_RENDERER=$TILE_RENDERER")
+        fi
+        make_cmd+=("VIDEO_BACKEND=$VIDEO_BACKEND" "O_LEVEL=$O_LEVEL" "LTO=$LTO")
         if [[ "$VIDEO_BACKEND" == "VULKAN" ]]; then
             make_cmd+=("TURBO_VK_DIR=$TURBO_VK_DIR")
         fi
