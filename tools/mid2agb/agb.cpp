@@ -64,7 +64,7 @@ void PrintAgbHeader()
     std::fprintf(g_outputFile, "\n\t.section .rodata\n");
     std::fprintf(g_outputFile, "\t.global\t%s\n", g_asmLabel.c_str());
 
-    std::fprintf(g_outputFile, "\t.align\t2\n");
+    std::fprintf(g_outputFile, "\talign64\n");
 }
 
 void ResetTrackVars()
@@ -641,7 +641,7 @@ void PrintAgbFooter()
     int trackCount = g_agbTrack - 1;
 
     std::fprintf(g_outputFile, "\n@******************************************************@\n");
-    std::fprintf(g_outputFile, "\t.align\t2\n");
+    std::fprintf(g_outputFile, "\talign64\n");
     std::fprintf(g_outputFile, "\n%s:\n", g_asmLabel.c_str());
     std::fprintf(g_outputFile, "\t.byte\t%u\t@ NumTrks\n", trackCount);
     std::fprintf(g_outputFile, "\t.byte\t%u\t@ NumBlks\n", 0);

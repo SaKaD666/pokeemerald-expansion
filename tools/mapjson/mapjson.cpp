@@ -143,7 +143,8 @@ string generate_map_header_text(Json map_data, Json layouts_data) {
     string mapName = json_to_string(map_data, "name");
     text << get_generated_warning("data/maps/" + mapName + "/map.json", true);
 
-    text << mapName << ":\n"
+    text << "\talign64\n"
+         << mapName << ":\n"
          << "\tptrvalue " << json_to_string(layout, "name") << "\n";
 
     if (map_data.object_items().find("shared_events_map") != map_data.object_items().end())
@@ -224,7 +225,8 @@ string generate_map_connections_text(Json map_data) {
     vector<string> existing_maps = get_existing_maps();
     ostringstream text;
     text << get_generated_warning("data/maps/" + mapName + "/map.json", true);
-    text << mapName << "_MapConnectionsList:\n";
+    text << "\talign64\n"
+         << mapName << "_MapConnectionsList:\n";
 
     for (auto &connection : map_data["connections"].array_items()) {
         auto it = find(existing_maps.begin(), existing_maps.end(), json_to_string(connection, "map"));
@@ -236,7 +238,8 @@ string generate_map_connections_text(Json map_data) {
              << json_to_string(connection, "map") << "\n";
     }
 
-    text << "\n" << mapName << "_MapConnections:\n"
+    text << "\n\talign64\n"
+         << mapName << "_MapConnections:\n"
          << "\t.4byte " << map_data["connections"].array_items().size() << "\n"
          << "\tspace64 4\n"
          << "\tptrvalue " << mapName << "_MapConnectionsList\n\n";
@@ -252,7 +255,7 @@ string generate_map_events_text(Json map_data) {
 
     ostringstream text;
     text << get_generated_warning("data/maps/" + mapName + "/map.json", true);
-    text << "\t.align 2\n\n";
+    text << "\talign64\n\n";
 
     string objects_label, warps_label, coords_label, bgs_label;
 
@@ -351,7 +354,8 @@ string generate_map_events_text(Json map_data) {
 
     if (map_data["bg_events"].array_items().size() > 0) {
         bgs_label = mapName + "_MapBGEvents";
-        text << bgs_label << ":\n";
+        text << "\talign64\n"
+             << bgs_label << ":\n";
         for (auto &bg_event : map_data["bg_events"].array_items()) {
             string type = json_to_string(bg_event, "type");
             if (type == "sign") {
@@ -395,7 +399,8 @@ string generate_map_events_text(Json map_data) {
         bgs_label = "NULL";
     }
 
-    text << mapName << "_MapEvents::\n"
+    text << "\talign64\n"
+         << mapName << "_MapEvents::\n"
          << "\tmap_events " << objects_label << ", " << warps_label << ", "
          << coords_label << ", " << bgs_label << "\n\n";
 
@@ -502,7 +507,8 @@ string generate_groups_text(Json groups_data, vector<string> &invalid_maps) {
         }
 
         if (valid_maps.size() > 0) {
-            text << group << "::\n";
+            text << "\talign64\n"
+                 << group << "::\n";
             for (string map : valid_maps)
                 text << "\tptrvalue " << map << "\n";
             text << "\n";
@@ -510,7 +516,7 @@ string generate_groups_text(Json groups_data, vector<string> &invalid_maps) {
         }
     }
 
-    text << "\t.align 2\n" << "gMapGroups::\n";
+    text << "\talign64\n" << "gMapGroups::\n";
     for (auto &group : groups_data["group_order"].array_items()) {
         string group_str = json_to_string(group);
         if (find(valid_groups.begin(), valid_groups.end(), group_str) != valid_groups.end())
@@ -812,7 +818,7 @@ string generate_layout_headers_text(Json layouts_data) {
              << "\t.incbin \"" << json_to_string(layout, "border_filepath") << "\"\n\n"
              << blockdata_label << "::\n"
              << "\t.incbin \"" << json_to_string(layout, "blockdata_filepath") << "\"\n\n"
-             << "\t.align 2\n"
+             << "\talign64\n"
              << layoutName << "::\n"
              << "\t.4byte " << json_to_string(layout, "width") << "\n"
              << "\t.4byte " << json_to_string(layout, "height") << "\n"
@@ -847,7 +853,7 @@ string generate_layouts_table_text(Json layouts_data) {
 
     text << get_generated_warning("data/layouts/layouts.json", true);
 
-    text << "\t.align 2\n"
+    text << "\talign64\n"
          << json_to_string(layouts_data, "layouts_table_label") << "::\n";
 
     for (auto &layout : layouts_data["layouts"].array_items()) {

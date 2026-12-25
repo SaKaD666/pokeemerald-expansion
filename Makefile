@@ -254,7 +254,7 @@ else
   PORTABLE_CPP := cpp -m$(BIT_WIDTH)
   PORTABLE_AS := as
 ifeq ($(ASAN),1)
-  PORTABLE_ASAN_CFLAGS := -fsanitize=address,undefined -fno-sanitize=alignment -fno-omit-frame-pointer
+  PORTABLE_ASAN_CFLAGS := -fsanitize=address,undefined -fno-omit-frame-pointer
   PORTABLE_ASAN_LDFLAGS := -fsanitize=address,undefined
 else
   PORTABLE_ASAN_CFLAGS :=
