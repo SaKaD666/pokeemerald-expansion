@@ -1197,12 +1197,17 @@ void JumpToTopOfAnimLoop(struct Sprite *sprite)
     {
         sprite->animCmdIndex--;
 
+#ifdef PORTABLE
+        while (sprite->animCmdIndex > 0 && sprite->anims[sprite->animNum][sprite->animCmdIndex - 1].type != -3)
+            sprite->animCmdIndex--;
+#else
         while (sprite->anims[sprite->animNum][sprite->animCmdIndex - 1].type != -3)
         {
             if (sprite->animCmdIndex == 0)
                 break;
             sprite->animCmdIndex--;
         }
+#endif
 
         sprite->animCmdIndex--;
     }
@@ -1293,12 +1298,18 @@ void JumpToTopOfAffineAnimLoop(u8 matrixNum, struct Sprite *sprite)
     {
         sAffineAnimStates[matrixNum].animCmdIndex--;
 
+#ifdef PORTABLE
+        while (sAffineAnimStates[matrixNum].animCmdIndex > 0
+            && sprite->affineAnims[sAffineAnimStates[matrixNum].animNum][sAffineAnimStates[matrixNum].animCmdIndex - 1].type != 32765)
+            sAffineAnimStates[matrixNum].animCmdIndex--;
+#else
         while (sprite->affineAnims[sAffineAnimStates[matrixNum].animNum][sAffineAnimStates[matrixNum].animCmdIndex - 1].type != 32765)
         {
             if (sAffineAnimStates[matrixNum].animCmdIndex == 0)
                 break;
             sAffineAnimStates[matrixNum].animCmdIndex--;
         }
+#endif
 
         sAffineAnimStates[matrixNum].animCmdIndex--;
     }

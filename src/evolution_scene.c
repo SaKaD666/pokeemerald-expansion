@@ -1549,7 +1549,12 @@ static void Task_UpdateBgPalette(u8 taskId)
                 tNumCycles = 0;
                 tControlStage++;
             }
+#ifdef PORTABLE
+            if (tControlStage < (int)ARRAY_COUNT(sBgAnim_PaletteControl))
+                tPalStage = START_PAL;
+#else
             tPalStage = START_PAL;
+#endif
         }
         else
         {

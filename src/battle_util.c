@@ -847,16 +847,33 @@ void HandleAction_TryFinish(void)
 void HandleAction_NothingIsFainted(void)
 {
     gCurrentTurnActionNumber++;
+#ifdef PORTABLE
+    gCurrentActionFuncId = (gCurrentTurnActionNumber < MAX_BATTLERS_COUNT)
+        ? gActionsByTurnOrder[gCurrentTurnActionNumber]
+        : B_ACTION_FINISHED;
+#else
     gCurrentActionFuncId = gActionsByTurnOrder[gCurrentTurnActionNumber];
+#endif
 }
 
 void HandleAction_ActionFinished(void)
 {
     u32 i, j;
+#ifdef PORTABLE
+    bool32 afterYouActive = (gCurrentTurnActionNumber + 1 < MAX_BATTLERS_COUNT)
+        ? gSpecialStatuses[gBattlerByTurnOrder[gCurrentTurnActionNumber + 1]].afterYou
+        : FALSE;
+    gBattleStruct->monToSwitchIntoId[gBattlerByTurnOrder[gCurrentTurnActionNumber]] = gSelectedMonPartyId = PARTY_SLOT_NONE;
+    gCurrentTurnActionNumber++;
+    gCurrentActionFuncId = (gCurrentTurnActionNumber < MAX_BATTLERS_COUNT)
+        ? gActionsByTurnOrder[gCurrentTurnActionNumber]
+        : B_ACTION_FINISHED;
+#else
     bool32 afterYouActive = gSpecialStatuses[gBattlerByTurnOrder[gCurrentTurnActionNumber + 1]].afterYou;
     gBattleStruct->monToSwitchIntoId[gBattlerByTurnOrder[gCurrentTurnActionNumber]] = gSelectedMonPartyId = PARTY_SLOT_NONE;
     gCurrentTurnActionNumber++;
     gCurrentActionFuncId = gActionsByTurnOrder[gCurrentTurnActionNumber];
+#endif
     memset(&gSpecialStatuses, 0, sizeof(gSpecialStatuses));
 
     gCurrentMove = MOVE_NONE;
@@ -1688,7 +1705,11 @@ bool32 HandleFaintedMonActions(void)
             {
                 gBattlerFainted = gBattlerTarget = gBattleStruct->eventState.faintedActionBattler;
                 if (gBattleMons[gBattlerFainted].hp == 0
+#ifdef PORTABLE
+                 && !(gBattleStruct->givenExpMons[(GetBattlerTrainer(gBattlerFainted) & BIT_FLANK) >> 1] & (1u << gBattlerPartyIndexes[gBattlerFainted]))
+#else
                  && !(gBattleStruct->givenExpMons[GetBattlerTrainer(gBattlerFainted) & BIT_FLANK] & (1u << gBattlerPartyIndexes[gBattlerFainted]))
+#endif
                  && !(gAbsentBattlerFlags & (1u << gBattlerFainted)))
                 {
                     BattleScriptExecute(BattleScript_GiveExp);

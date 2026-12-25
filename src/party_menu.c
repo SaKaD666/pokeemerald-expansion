@@ -7801,7 +7801,11 @@ static void BufferBattlePartyOrderBySide(u8 *partyBattleOrder, u8 flankId, enum 
     {
         j = 1;
         partyIndexes[0] = gBattlerPartyIndexes[leftBattler];
+#ifdef PORTABLE
+        for (i = 0; i < PARTY_SIZE && j < PARTY_SIZE; i++)
+#else
         for (i = 0; i < PARTY_SIZE; i++)
+#endif
         {
             if (i != partyIndexes[0])
             {
@@ -7821,7 +7825,11 @@ static void BufferBattlePartyOrderBySide(u8 *partyBattleOrder, u8 flankId, enum 
         j = 2;
         partyIndexes[0] = gBattlerPartyIndexes[leftBattler];
         partyIndexes[1] = gBattlerPartyIndexes[rightBattler];
+#ifdef PORTABLE
+        for (i = 0; i < PARTY_SIZE && j < PARTY_SIZE; i++)
+#else
         for (i = 0; i < PARTY_SIZE; i++)
+#endif
         {
             if (i != partyIndexes[0] && i != partyIndexes[1])
             {

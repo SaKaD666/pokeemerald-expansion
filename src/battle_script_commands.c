@@ -1230,7 +1230,11 @@ static void Cmd_printfromtable(void)
 bool32 HasBattlerActedThisTurn(enum BattlerId battler)
 {
     u32 i;
+#ifdef PORTABLE
+    for (i = 0; i <= gCurrentTurnActionNumber && i < MAX_BATTLERS_COUNT; i++)
+#else
     for (i = 0; i <= gCurrentTurnActionNumber; i++)
+#endif
     {
         if (gBattlerByTurnOrder[i] == battler)
             return TRUE;
@@ -1697,7 +1701,11 @@ static void Cmd_getexp(void)
         else
         {
             gBattleScripting.getexpState++;
+#ifdef PORTABLE
+            gBattleStruct->givenExpMons[(GetBattlerTrainer(gBattlerFainted) & BIT_FLANK) >> 1] |= (1u << gBattlerPartyIndexes[gBattlerFainted]);
+#else
             gBattleStruct->givenExpMons[GetBattlerTrainer(gBattlerFainted) & BIT_FLANK] |= (1u << gBattlerPartyIndexes[gBattlerFainted]);
+#endif
         }
         break;
     case 1: // calculate experience points to redistribute
@@ -2595,7 +2603,11 @@ static void PlayAnimation(enum BattlerId battler, u8 animId, const u16 *argPtr, 
      || animId == B_ANIM_TERA_ACTIVATE
      || animId == B_ANIM_FORM_CHANGE_INSTANT)
     {
+#ifdef PORTABLE
+        BtlController_EmitBattleAnimation(battler, B_COMM_TO_CONTROLLER, animId, (argPtr != NULL) ? *argPtr : 0);
+#else
         BtlController_EmitBattleAnimation(battler, B_COMM_TO_CONTROLLER, animId, *argPtr);
+#endif
         MarkBattlerForControllerExec(battler);
         gBattlescriptCurrInstr = nextInstr;
     }
@@ -2611,7 +2623,11 @@ static void PlayAnimation(enum BattlerId battler, u8 animId, const u16 *argPtr, 
           || animId == B_ANIM_SNOW_CONTINUES
           || animId == B_ANIM_FOG_CONTINUES)
     {
+#ifdef PORTABLE
+        BtlController_EmitBattleAnimation(battler, B_COMM_TO_CONTROLLER, animId, (argPtr != NULL) ? *argPtr : 0);
+#else
         BtlController_EmitBattleAnimation(battler, B_COMM_TO_CONTROLLER, animId, *argPtr);
+#endif
         MarkBattlerForControllerExec(battler);
         gBattlescriptCurrInstr = nextInstr;
     }
@@ -2621,7 +2637,11 @@ static void PlayAnimation(enum BattlerId battler, u8 animId, const u16 *argPtr, 
     }
     else
     {
+#ifdef PORTABLE
+        BtlController_EmitBattleAnimation(battler, B_COMM_TO_CONTROLLER, animId, (argPtr != NULL) ? *argPtr : 0);
+#else
         BtlController_EmitBattleAnimation(battler, B_COMM_TO_CONTROLLER, animId, *argPtr);
+#endif
         MarkBattlerForControllerExec(battler);
         gBattlescriptCurrInstr = nextInstr;
     }
