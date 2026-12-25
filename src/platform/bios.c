@@ -1,6 +1,7 @@
 #ifdef PORTABLE
 #include "global.h"
 #include <stdio.h>
+#include <stddef.h>
 #include <stdint.h>
 #include <string.h>
 #ifndef DBGPRINTF
@@ -50,22 +51,24 @@ void FastUnsafeCopy32(void *dst, const void *src, u32 size)
     memcpy(dst, src, size);
 }
 
+static uint16_t CPUReadHalfWord(const void *src);
+
 void RlFastUncompUnsafe(const u8 *src, u32 frame, u8 *dst)
 {
-    u16 header = *(const u16 *)src;
+    u16 header = CPUReadHalfWord(src);
     u32 tileCount = (header & 0xff) + 1;
     u32 frameCount = header >> 8;
     if (frame >= frameCount)
         return;
 
-    const u16 *offsets = (const u16 *)(src + 2);
-    const u8 *frameData = src + 2 + offsets[frame];
+    u16 frameOffset = CPUReadHalfWord(src + 2 + frame * sizeof(u16));
+    const u8 *frameData = src + 2 + frameOffset;
     u32 frameBytes = tileCount * 32;
     u8 *dstEnd = dst + frameBytes;
 
     while (dst < dstEnd)
     {
-        u16 block = *(const u16 *)frameData;
+        u16 block = CPUReadHalfWord(frameData);
         frameData += 2;
 
         if ((block & 1) == 0)
@@ -309,6 +312,7 @@ void LZ77UnCompWram(const u32 *src, void *dst)
 {
     const uint8_t *source = (const uint8_t *)src;
     uint8_t *dest = dst;
+    uint8_t *destStart = dest;
 
     uint32_t header = CPUReadMemory(source);
     source += 4;
@@ -325,6 +329,8 @@ void LZ77UnCompWram(const u32 *src, void *dst)
                     data |= CPUReadByte(source++);
                     int length = (data >> 12) + 3;
                     int offset = (data & 0x0FFF);
+                    if ((ptrdiff_t)(dest - destStart) <= offset)
+                        return;
                     uint8_t *windowOffset = dest - offset - 1;
                     for (int i2 = 0; i2 < length; i2++) {
                         CPUWriteByte(dest++, CPUReadByte(windowOffset++));
