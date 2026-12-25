@@ -283,6 +283,9 @@ void BreakSubStringAutomatic(u8 *src, u32 maxWidth, u32 screenLines, u8 fontId, 
 
         //  LINE LAYOUT STARTS HERE
         struct StringLine *stringLines;
+#ifdef PORTABLE
+        u32 actualLines = 0;
+#endif
         do
         {
             shouldTryAgain = FALSE;
@@ -290,6 +293,9 @@ void BreakSubStringAutomatic(u8 *src, u32 maxWidth, u32 screenLines, u8 fontId, 
             stringLines = Alloc(totalLines*sizeof(struct StringLine));
             for (u32 lineIndex = 0; lineIndex < totalLines; lineIndex++)
             {
+#ifdef PORTABLE
+                stringLines[lineIndex].words = NULL;
+#endif
                 stringLines[lineIndex].numWords = 0;
                 stringLines[lineIndex].spaceWidth = spaceWidth;
                 stringLines[lineIndex].extraSpaceWidth = 0;
@@ -343,9 +349,17 @@ void BreakSubStringAutomatic(u8 *src, u32 maxWidth, u32 screenLines, u8 fontId, 
                     currWordIndex++;
                 }
             }
+#ifdef PORTABLE
+            if (!shouldTryAgain)
+                actualLines = currLineIndex + 1;
+#endif
         } while (shouldTryAgain);
         //u32 currBadness = GetStringBadness(stringLines, totalLines, maxWidth);
+#ifdef PORTABLE
+        BuildNewString(stringLines, actualLines, screenLines, src, toggleScrollPrompt);
+#else
         BuildNewString(stringLines, totalLines, screenLines, src, toggleScrollPrompt);
+#endif
         Free(stringLines);
     }
 
@@ -413,6 +427,10 @@ void BuildNewString(struct StringLine *stringLines, u32 numLines, u32 maxLines, 
     u32 srcCharIndex = 0;
     for (u32 lineIndex = 0; lineIndex < numLines; lineIndex++)
     {
+#ifdef PORTABLE
+        if (stringLines[lineIndex].numWords == 0 || stringLines[lineIndex].words == NULL)
+            continue;
+#endif
         srcCharIndex += stringLines[lineIndex].words[0].length;
         for (u32 wordIndex = 1; wordIndex < stringLines[lineIndex].numWords; wordIndex++)
             //  Add length of word and a space
