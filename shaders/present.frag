@@ -17,7 +17,7 @@ layout(push_constant) uniform PresentParams
     float warmth;
     ivec2 vpOrigin;
     uint  intScale;
-    uint  _pad;
+    uint  invScaleQ18;
 } pc;
 
 void main()
@@ -28,18 +28,18 @@ void main()
 
     if (pc.intScale > 0u)
     {
-        int scale = int(pc.intScale);
-        ivec2 localPx = max(ivec2(gl_FragCoord.xy) - pc.vpOrigin, ivec2(0));
-        ivec2 texel   = clamp(localPx / scale, ivec2(0), maxCoord);
+        uvec2 localPx = uvec2(max(ivec2(gl_FragCoord.xy) - pc.vpOrigin, ivec2(0)));
+        uvec2 texelU  = (localPx * pc.invScaleQ18) >> 18u;
+        ivec2 texel   = min(ivec2(texelU), maxCoord);
 
         color = texelFetch(uFrameTex, texel, 0).rgb;
         rgb   = color;
 
         if (pc.lcdStrength > 0.0)
         {
-            ivec2 subPx   = localPx - (localPx / scale) * scale;
-            ivec2 tileMax = max(textureSize(uLcdTile, 0) - ivec2(1), ivec2(0));
-            vec3 mask     = texelFetch(uLcdTile, clamp(subPx, ivec2(0), tileMax), 0).rgb;
+            uvec2 subPx = localPx - texelU * pc.intScale;
+            ivec2 lcdPx = ivec2(min(subPx, uvec2(pc.intScale - 1u)));
+            vec3 mask   = texelFetch(uLcdTile, lcdPx, 0).rgb;
             rgb = mix(color, color * mask, pc.lcdStrength);
         }
     }

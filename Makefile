@@ -673,7 +673,7 @@ SHADER_HEADERS := $(patsubst shaders/%,$(SHADER_BUILDDIR)/%.spv.h,$(SHADER_SRCS)
 
 $(SHADER_BUILDDIR)/%.spv: shaders/%
 	@mkdir -p $(dir $@)
-	$(GLSLC) --target-env=vulkan1.1 $< -o $@
+	$(GLSLC) -O --target-env=vulkan1.1 $< -o $@
 
 $(SHADER_BUILDDIR)/%.spv.h: $(SHADER_BUILDDIR)/%.spv | tools
 	@mkdir -p $(dir $@)

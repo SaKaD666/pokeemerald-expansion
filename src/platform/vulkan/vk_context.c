@@ -32,7 +32,7 @@ struct PresentPushConstants
     int32_t  vpOriginX;
     int32_t  vpOriginY;
     uint32_t intScale;
-    uint32_t _pad;
+    uint32_t invScaleQ18;
 };
 
 struct VkContext
@@ -1640,7 +1640,7 @@ static void RecordPresentPass(VkCommandBuffer cmd, u32 imageIndex, u32 width, u3
         .vpOriginX = (int32_t)viewport.x,
         .vpOriginY = (int32_t)viewport.y,
         .intScale = intScale,
-        ._pad = 0u,
+        .invScaleQ18 = (intScale > 0u) ? ((262144u + intScale - 1u) / intScale) : 0u,
     };
     vkCmdPushConstants(cmd, sVk.pipelineLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(pc), &pc);
     vkCmdDraw(cmd, 3, 1, 0, 0);
