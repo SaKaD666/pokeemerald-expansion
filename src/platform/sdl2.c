@@ -156,7 +156,7 @@ void VBlankIntrWait(void)
     ProcessEvents();
     if (!isRunning)
     {
-        Platform_FlushSaveIfDirty();
+        Platform_ForceFlushSave();
         if (sAudioDevice != 0)
             SDL_CloseAudioDevice(sAudioDevice);
 #ifdef VIDEO_BACKEND_VULKAN
@@ -308,7 +308,7 @@ int main(void)
     SDL_DestroyRenderer(sdlRenderer);
 #endif
     SDL_DestroyWindow(sdlWindow);
-    Platform_FlushSaveIfDirty();
+    Platform_ForceFlushSave();
     SDL_Quit();
     return 0;
 }

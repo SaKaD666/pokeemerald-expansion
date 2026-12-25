@@ -139,7 +139,7 @@ static void ClearFramebuffers(void)
 
 static void SwitchShutdown(void)
 {
-    Platform_FlushSaveIfDirty();
+    Platform_ForceFlushSave();
     if (sAudioInit)
     {
         audoutStopAudioOut();

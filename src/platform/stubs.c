@@ -1,5 +1,6 @@
 #ifdef PORTABLE
 #include "global.h"
+#include "platform.h"
 #include "intro.h"
 #include "title_screen.h"
 #include "m4a.h"
@@ -27,6 +28,7 @@ void MgbaAssert(const char *pFile, s32 nLine, const char *pExpression, bool32 nS
 void SiiRtcProtect(void) {}
 void SoftReset(u32 resetFlags)
 {
+    Platform_ForceFlushSave();
     puts("Soft Reset called. Exiting.");
     exit(0);
 }
