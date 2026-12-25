@@ -94,7 +94,7 @@ struct PpuScanlineState
 };
 
 bool VkPpu_Init(VkPhysicalDevice physicalDevice, VkDevice device,
-                VkPipelineCache pipelineCache, VkImageView outStorageView);
+                VkImageView outStorageView);
 void VkPpu_Shutdown(VkDevice device);
 bool VkPpu_IsOverworldExtendedEligible(void);
 void VkPpu_CaptureFrame(struct PpuViewport *outViewport,

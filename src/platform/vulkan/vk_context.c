@@ -59,7 +59,6 @@ struct VkContext
     VkSemaphore renderFinished[VK_MAX_SWAP_IMAGES];
 
     VkRenderPass renderPass;
-    VkPipelineCache pipelineCache;
     VkDescriptorSetLayout descriptorSetLayout;
     VkPipelineLayout pipelineLayout;
     VkPipeline pipeline;
@@ -763,72 +762,6 @@ static bool RecreateSwapchain(void)
     return CreateSwapchain(false) && !sVk.needsRecreate;
 }
 
-static void LoadPipelineCache(void)
-{
-    void *data = NULL;
-    size_t size = 0;
-    const char *path = Platform_VkGetCachePath();
-    if (path != NULL)
-    {
-        FILE *fp = fopen(path, "rb");
-        if (fp != NULL)
-        {
-            if (fseek(fp, 0, SEEK_END) == 0)
-            {
-                long sz = ftell(fp);
-                if (sz > 0 && fseek(fp, 0, SEEK_SET) == 0)
-                {
-                    data = malloc((size_t)sz);
-                    if (data != NULL && fread(data, 1, (size_t)sz, fp) == (size_t)sz)
-                        size = (size_t)sz;
-                    else
-                    {
-                        free(data);
-                        data = NULL;
-                    }
-                }
-            }
-            fclose(fp);
-        }
-    }
-
-    VkPipelineCacheCreateInfo ci = {
-        .sType = VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO,
-        .initialDataSize = size,
-        .pInitialData = data,
-    };
-    if (vkCreatePipelineCache(sVk.device, &ci, NULL, &sVk.pipelineCache) != VK_SUCCESS)
-        sVk.pipelineCache = VK_NULL_HANDLE;
-
-    free(data);
-}
-
-static void SavePipelineCache(void)
-{
-    if (sVk.pipelineCache == VK_NULL_HANDLE)
-        return;
-    const char *path = Platform_VkGetCachePath();
-    if (path == NULL)
-        return;
-
-    size_t size = 0;
-    if (vkGetPipelineCacheData(sVk.device, sVk.pipelineCache, &size, NULL) != VK_SUCCESS || size == 0)
-        return;
-    void *data = malloc(size);
-    if (data == NULL)
-        return;
-    if (vkGetPipelineCacheData(sVk.device, sVk.pipelineCache, &size, data) == VK_SUCCESS)
-    {
-        FILE *fp = fopen(path, "wb");
-        if (fp != NULL)
-        {
-            fwrite(data, 1, size, fp);
-            fclose(fp);
-        }
-    }
-    free(data);
-}
-
 static bool CreateFrameResources(void)
 {
     VkImageCreateInfo imgInfo = {
@@ -1380,7 +1313,7 @@ static bool CreatePipeline(void)
         .subpass = 0,
     };
 
-    res = vkCreateGraphicsPipelines(sVk.device, sVk.pipelineCache, 1, &gpInfo, NULL, &sVk.pipeline);
+    res = vkCreateGraphicsPipelines(sVk.device, VK_NULL_HANDLE, 1, &gpInfo, NULL, &sVk.pipeline);
     vkDestroyShaderModule(sVk.device, vertMod, NULL);
     vkDestroyShaderModule(sVk.device, fragMod, NULL);
     if (res != VK_SUCCESS)
@@ -1575,7 +1508,6 @@ bool Video_Init(void)
         goto fail;
     if (!CreateSwapchain(true))
         goto fail;
-    LoadPipelineCache();
     if (!CreateFrameResources())
         goto fail;
     if (!CreateCommandsAndSync())
@@ -1586,7 +1518,7 @@ bool Video_Init(void)
         goto fail;
     if (!CreatePipeline())
         goto fail;
-    if (!VkPpu_Init(sVk.physicalDevice, sVk.device, sVk.pipelineCache, sVk.frameImageView))
+    if (!VkPpu_Init(sVk.physicalDevice, sVk.device, sVk.frameImageView))
         goto fail;
 
     sVk.initialized = true;
@@ -1912,7 +1844,6 @@ void Video_Shutdown(void)
     {
         vkDeviceWaitIdle(sVk.device);
         VkPpu_Shutdown(sVk.device);
-        SavePipelineCache();
         DestroySwapchainResources();
 
         for (u32 i = 0; i < VK_LCD_TILE_COUNT; i++)
@@ -1961,8 +1892,6 @@ void Video_Shutdown(void)
             vkDestroyPipeline(sVk.device, sVk.pipeline, NULL);
         if (sVk.pipelineLayout != VK_NULL_HANDLE)
             vkDestroyPipelineLayout(sVk.device, sVk.pipelineLayout, NULL);
-        if (sVk.pipelineCache != VK_NULL_HANDLE)
-            vkDestroyPipelineCache(sVk.device, sVk.pipelineCache, NULL);
         if (sVk.renderPass != VK_NULL_HANDLE)
             vkDestroyRenderPass(sVk.device, sVk.renderPass, NULL);
 

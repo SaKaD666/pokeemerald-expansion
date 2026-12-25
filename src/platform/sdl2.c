@@ -52,11 +52,6 @@ void Platform_VkGetDrawableSize(u32 *outWidth, u32 *outHeight)
     *outWidth = w > 0 ? (u32)w : 0;
     *outHeight = h > 0 ? (u32)h : 0;
 }
-
-const char *Platform_VkGetCachePath(void)
-{
-    return "vk_pipeline.cache";
-}
 #else
 void Video_GetActiveViewport(s32 *outW, s32 *outH, s32 *outSafeOffX, s32 *outSafeOffY)
 {

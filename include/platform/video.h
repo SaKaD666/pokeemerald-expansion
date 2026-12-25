@@ -61,7 +61,6 @@ void Video_ResetShaderParams(void);
 bool Platform_VkGetRequiredExtensions(u32 *count, const char **outExtensions);
 VkResult Platform_VkCreateSurface(VkInstance instance, VkSurfaceKHR *outSurface);
 void Platform_VkGetDrawableSize(u32 *outWidth, u32 *outHeight);
-const char *Platform_VkGetCachePath(void);
 #endif
 
 #endif // GUARD_PLATFORM_VIDEO_H

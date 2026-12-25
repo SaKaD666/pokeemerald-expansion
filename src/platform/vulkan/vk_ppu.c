@@ -342,7 +342,7 @@ static void DestroyMappedStorageBuffer(VkDevice device, struct VkPpuMappedBuf *b
 }
 
 bool VkPpu_Init(VkPhysicalDevice physicalDevice, VkDevice device,
-                VkPipelineCache pipelineCache, VkImageView outStorageView)
+                VkImageView outStorageView)
 {
     memset(&sPpu, 0, sizeof(sPpu));
     memset(sExtSecCache, 0, sizeof(sExtSecCache));
@@ -431,7 +431,7 @@ bool VkPpu_Init(VkPhysicalDevice physicalDevice, VkDevice device,
         },
         .layout = sPpu.pipelineLayout,
     };
-    VkResult pipeRes = vkCreateComputePipelines(device, pipelineCache, 1, &pipeInfo, NULL, &sPpu.pipeline);
+    VkResult pipeRes = vkCreateComputePipelines(device, VK_NULL_HANDLE, 1, &pipeInfo, NULL, &sPpu.pipeline);
     vkDestroyShaderModule(device, shaderModule, NULL);
     if (pipeRes != VK_SUCCESS)
     {

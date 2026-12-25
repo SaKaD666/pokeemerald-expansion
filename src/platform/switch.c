@@ -99,13 +99,6 @@ void Platform_VkGetDrawableSize(u32 *outWidth, u32 *outHeight)
         *outHeight = SWITCH_FB_HEIGHT;
     }
 }
-
-const char *Platform_VkGetCachePath(void)
-{
-    mkdir("sdmc:/switch", 0777);
-    mkdir("sdmc:/switch/pokeemerald-expansion", 0777);
-    return "sdmc:/switch/pokeemerald-expansion/vk_pipeline.cache";
-}
 #else
 void Video_GetActiveViewport(s32 *outW, s32 *outH, s32 *outSafeOffX, s32 *outSafeOffY)
 {
