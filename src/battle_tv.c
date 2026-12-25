@@ -1142,7 +1142,11 @@ static void AddMovePoints(u8 caseId, u16 arg1, u8 arg2, u8 arg3)
         if (IsBattleMoveSpecial(move) && power != 0 && tvPtr->side[defSide].lightScreenMonId != 0)
         {
             u32 id = (tvPtr->side[defSide].lightScreenMonId - 1) * 4;
+#ifdef PORTABLE
+            movePoints->points[defSide][id + tvPtr->side[defSide].lightScreenMoveSlot] += 3;
+#else
             movePoints->points[defSide][id + tvPtr->side[defSide].lightScreenMoveSlot] += sPointsArray[caseId][0];
+#endif
         }
         break;
 #undef move

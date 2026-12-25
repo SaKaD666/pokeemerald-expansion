@@ -353,8 +353,17 @@ void GeneratePokemonSampleAudio(struct SoundMixerState *mixer, struct MixerSourc
         chan->blockCount = 0xFF000000;
         if(chan->type & 0x10) { // is reverse
             current -= 1;
+#ifdef PORTABLE
+            if ((intptr_t)current < 0) {
+                chan->status = 0;
+                return;
+            }
+            sf16 b = sub_82DF758(chan, (uintptr_t)current);
+            sf16 m = ((uintptr_t)current > 0) ? (sub_82DF758(chan, (uintptr_t)current - 1) - b) : 0;
+#else
             sf16 b = sub_82DF758(chan, (uintptr_t)current);
             sf16 m = sub_82DF758(chan, (uintptr_t)current - 1) - b;
+#endif
 
             for (u16 i = 0; i < samplesPerFrame; i++, outBuffer+=2) {
                 float sample = (finePos * m) + b;
@@ -373,8 +382,17 @@ void GeneratePokemonSampleAudio(struct SoundMixerState *mixer, struct MixerSourc
                     }
                     else {
                         current -= newCoarsePos;
+#ifdef PORTABLE
+                        if ((intptr_t)current < 0) {
+                            chan->status = 0;
+                            break;
+                        }
+                        b = sub_82DF758(chan, (uintptr_t)current);
+                        m = ((uintptr_t)current > 0) ? (sub_82DF758(chan, (uintptr_t)current - 1) - b) : 0;
+#else
                         b = sub_82DF758(chan, (uintptr_t)current);
                         m = sub_82DF758(chan, (uintptr_t)current - 1) - b;
+#endif
                     }
                 }
             }
