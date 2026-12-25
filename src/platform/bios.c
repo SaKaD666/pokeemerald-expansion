@@ -359,26 +359,28 @@ void LZ77UnCompWram(const u32 *src, void *dst)
 
 void RLUnCompWram(const u32 *src, void *dest)
 {
-    int remaining = CPUReadMemory(src) >> 8;
+    const u8 *source = (const u8 *)src;
+    u8 *dst = dest;
+    int remaining = CPUReadMemory(source) >> 8;
     int padding = (4 - remaining) & 0x3;
     int blockHeader;
     int block;
-    src += 4;
+    source += 4;
     while (remaining > 0)
     {
-        blockHeader = CPUReadByte(src);
-        src++;
+        blockHeader = CPUReadByte(source);
+        source++;
         if (blockHeader & 0x80) // Compressed?
         {
             blockHeader &= 0x7F;
             blockHeader += 3;
-            block = CPUReadByte(src);
-            src++;
+            block = CPUReadByte(source);
+            source++;
             while (blockHeader-- && remaining)
             {
                 remaining--;
-                CPUWriteByte(dest, block);
-                dest++;
+                CPUWriteByte(dst, block);
+                dst++;
             }
         }
         else // Uncompressed
@@ -387,49 +389,51 @@ void RLUnCompWram(const u32 *src, void *dest)
             while (blockHeader-- && remaining)
             {
                 remaining--;
-                u8 byte = CPUReadByte(src);
-                src++;
-                CPUWriteByte(dest, byte);
-                dest++;
+                u8 byte = CPUReadByte(source);
+                source++;
+                CPUWriteByte(dst, byte);
+                dst++;
             }
         }
     }
     while (padding--)
     {
-        CPUWriteByte(dest, 0);
-        dest++;
+        CPUWriteByte(dst, 0);
+        dst++;
     }
 }
 
 void RLUnCompVram(const u32 *src, void *dest)
 {
-    int remaining = CPUReadMemory(src) >> 8;
+    const u8 *source = (const u8 *)src;
+    u8 *dst = dest;
+    int remaining = CPUReadMemory(source) >> 8;
     int padding = (4 - remaining) & 0x3;
     int blockHeader;
     int block;
     int halfWord = 0;
-    src += 4;
+    source += 4;
     while (remaining > 0)
     {
-        blockHeader = CPUReadByte(src);
-        src++;
+        blockHeader = CPUReadByte(source);
+        source++;
         if (blockHeader & 0x80) // Compressed?
         {
             blockHeader &= 0x7F;
             blockHeader += 3;
-            block = CPUReadByte(src);
-            src++;
+            block = CPUReadByte(source);
+            source++;
             while (blockHeader-- && remaining)
             {
                 remaining--;
-                if ((u32)(uintptr_t)dest & 1)
+                if ((uintptr_t)dst & 1)
                 {
                     halfWord |= block << 8;
-                    CPUWriteHalfWord((void *)((uintptr_t)dest ^ 1), halfWord);
+                    CPUWriteHalfWord((void *)((uintptr_t)dst ^ 1), halfWord);
                 }
                 else
                     halfWord = block;
-                dest++;
+                dst++;
             }
         }
         else // Uncompressed
@@ -438,26 +442,27 @@ void RLUnCompVram(const u32 *src, void *dest)
             while (blockHeader-- && remaining)
             {
                 remaining--;
-                u8 byte = CPUReadByte(src);
-                src++;
-                if ((u32)(uintptr_t)dest & 1)
+                u8 byte = CPUReadByte(source);
+                source++;
+                if ((uintptr_t)dst & 1)
                 {
                     halfWord |= byte << 8;
-                    CPUWriteHalfWord((void *)((uintptr_t)dest ^ 1), halfWord);
+                    CPUWriteHalfWord((void *)((uintptr_t)dst ^ 1), halfWord);
                 }
                 else
                     halfWord = byte;
-                dest++;
+                dst++;
             }
         }
     }
-    if ((u32)(uintptr_t)dest & 1)
+    if ((uintptr_t)dst & 1)
     {
+        CPUWriteHalfWord((void *)((uintptr_t)dst ^ 1), halfWord);
         padding--;
-        dest++;
+        dst++;
     }
-    for (; padding > 0; padding -= 2, dest += 2)
-        CPUWriteHalfWord(dest, 0);
+    for (; padding > 0; padding -= 2, dst += 2)
+        CPUWriteHalfWord(dst, 0);
 }
 
 const s16 sineTable[256] = {
