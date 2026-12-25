@@ -233,15 +233,19 @@ static inline bool32 TickEnvelope(struct MixerSource *chan, struct WaveData2 *wa
 
 //__attribute__((target("thumb")))
 static inline void GenerateAudio(struct SoundMixerState *mixer, struct MixerSource *chan, struct WaveData2 *wav, float *outBuffer, u16 samplesPerFrame, float sampleRateReciprocal) {/*, [[[]]]) {*/
+    if (wav == NULL || chan->wav == NULL || chan->current == NULL) {
+        chan->status = 0;
+        return;
+    }
     uf8 v = chan->envelopeVol * (mixer->masterVol + 1) / 16U;
     chan->envelopeVolR = chan->rightVol * v / 256U;
     chan->envelopeVolL = chan->leftVol * v / 256U;
     
     s32 loopLen = 0;
-    s8 *loopStart;
-    if (chan->status & 0x10) {
+    s8 *loopStart = NULL;
+    if ((chan->status & 0x10) && wav->size > wav->loopStart) {
         loopStart = wav->data + wav->loopStart;
-        loopLen = wav->size - wav->loopStart;
+        loopLen = (s32)(wav->size - wav->loopStart);
     }
     s32 samplesLeftInWav = chan->ct;
     s8 *current = chan->current;
@@ -261,7 +265,7 @@ static inline void GenerateAudio(struct SoundMixerState *mixer, struct MixerSour
             outBuffer[0] += (c * envL) / 32768.0f;
             if (--samplesLeftInWav == 0) {
                 samplesLeftInWav = loopLen;
-                if (loopLen != 0) {
+                if (loopLen > 0) {
                     current = loopStart;
                 } else {
                     chan->status = 0;
@@ -294,7 +298,7 @@ static inline void GenerateAudio(struct SoundMixerState *mixer, struct MixerSour
                 finePos -= (int)finePos;
                 samplesLeftInWav -= newCoarsePos;
                 if (samplesLeftInWav <= 0) {
-                    if (loopLen != 0) {
+                    if (loopLen > 0) {
                         current = loopStart;
                         newCoarsePos = -samplesLeftInWav;
                         samplesLeftInWav += loopLen;
@@ -335,6 +339,10 @@ struct WaveData
 
 void GeneratePokemonSampleAudio(struct SoundMixerState *mixer, struct MixerSource *chan, s8 *current, float *outBuffer, u16 samplesPerFrame, float sampleRateReciprocal, s32 samplesLeftInWav, signed envR, signed envL, s32 loopLen) {
     struct WaveData *wav = chan->wav; // r6
+    if (wav == NULL || current == NULL) {
+        chan->status = 0;
+        return;
+    }
     float finePos = chan->fw;
     if((chan->status & 0x20) == 0) {
         chan->status |= 0x20;
@@ -418,7 +426,7 @@ void GeneratePokemonSampleAudio(struct SoundMixerState *mixer, struct MixerSourc
                     finePos -= (int)finePos;
                     samplesLeftInWav -= newCoarsePos;
                     if (samplesLeftInWav <= 0) {
-                        if (loopLen != 0) {
+                        if (loopLen > 0) {
                             current = (s8 *)((u8 *)chan->wav->data + chan->wav->loopStart);
                             newCoarsePos = -samplesLeftInWav;
                             samplesLeftInWav += loopLen;
@@ -451,8 +459,12 @@ void GeneratePokemonSampleAudio(struct SoundMixerState *mixer, struct MixerSourc
     else {
         if(chan->type & 0x10) { // is reverse
             current -= 1;
+            if (current < wav->data) {
+                chan->status = 0;
+                return;
+            }
             sf16 b = current[0];
-            sf16 m = current[-1] - b;
+            sf16 m = (current > wav->data) ? (current[-1] - b) : 0;
             
             for (u16 i = 0; i < samplesPerFrame; i++, outBuffer+=2) {
                 float sample = (finePos * m) + b;
@@ -471,8 +483,12 @@ void GeneratePokemonSampleAudio(struct SoundMixerState *mixer, struct MixerSourc
                     }
                     else {
                         current -= newCoarsePos;
+                        if (current < wav->data) {
+                            chan->status = 0;
+                            break;
+                        }
                         b = current[0];
-                        m = current[-1] - b;
+                        m = (current > wav->data) ? (current[-1] - b) : 0;
                     }
                 }
             }
@@ -487,27 +503,44 @@ void GeneratePokemonSampleAudio(struct SoundMixerState *mixer, struct MixerSourc
 s8 gBDPCMBlockBuffer[64];
 extern const s8 gDeltaEncodingTable[];
 
+static const struct WaveData *sLastBdPcmWav = NULL;
+static u32 sLastBdPcmBlock = UINT32_MAX;
+
 static s8 sub_82DF758(struct MixerSource *chan, u32 current) {
     u32 blockOffset = current >> 6; // current / 64
-    u8 * blockPtr;
-    int i;
-    //In route 102 lotad wild battle when it growls crashes the game because it decompresses out of bounds data
-    //I gave it its own printf error so it wouldn't get forgotten as this needs a more proper fix
-    if (chan->wav->size < blockOffset * 0x21) {
-            fprintf(stderr, "Out of bounds decompress: wav->size = %u blockPtr = %u\n", chan->wav->size, blockOffset * 0x21);
-            return gBDPCMBlockBuffer[current & 63];
-    }
-    
-    if(chan->blockCount != blockOffset) { // decode block if not decoded
+    u8 *blockPtr;
+    u32 i;
+
+    if (chan->wav == NULL || current >= chan->wav->size)
+        return 0;
+
+    if (sLastBdPcmWav != chan->wav || sLastBdPcmBlock != blockOffset) {
         s32 s;
+        u32 blockStartSample = blockOffset << 6;
+        u32 samplesInBlock = chan->wav->size - blockStartSample;
+        if (samplesInBlock > 64)
+            samplesInBlock = 64;
+
         chan->blockCount = blockOffset;
-        blockPtr = (u8 *)(chan->wav->data + chan->blockCount * 0x21);
+        sLastBdPcmWav = chan->wav;
+        sLastBdPcmBlock = blockOffset;
+
+        blockPtr = (u8 *)(chan->wav->data + blockOffset * 0x21);
         gBDPCMBlockBuffer[0] = s = (s8)*blockPtr++;
-        gBDPCMBlockBuffer[1] = s += gDeltaEncodingTable[*blockPtr++ & 0xF];
-        for(i = 2; i < 64; i+=2) {
-            u32 temp = *blockPtr++;
-            gBDPCMBlockBuffer[i] = s += gDeltaEncodingTable[temp >> 4];
-            gBDPCMBlockBuffer[i+1] = s += gDeltaEncodingTable[temp & 0xF];
+        if (samplesInBlock > 1)
+            gBDPCMBlockBuffer[1] = s += gDeltaEncodingTable[*blockPtr++ & 0xF];
+        else
+            gBDPCMBlockBuffer[1] = 0;
+
+        for (i = 2; i < 64; i += 2) {
+            if (i < samplesInBlock) {
+                u32 temp = *blockPtr++;
+                gBDPCMBlockBuffer[i] = s += gDeltaEncodingTable[temp >> 4];
+                gBDPCMBlockBuffer[i + 1] = (i + 1 < samplesInBlock) ? (s += gDeltaEncodingTable[temp & 0xF]) : 0;
+            } else {
+                gBDPCMBlockBuffer[i] = 0;
+                gBDPCMBlockBuffer[i + 1] = 0;
+            }
         }
     }
     return gBDPCMBlockBuffer[current & 63]; // index same as current % 64
