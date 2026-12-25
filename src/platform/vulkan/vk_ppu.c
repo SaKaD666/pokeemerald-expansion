@@ -56,10 +56,7 @@ struct VkPpuExtSecSlot
 };
 
 static struct VkPpuState        sPpu;
-static struct PpuScanlineState  sScanlineSnapshot[VK_PPU_MAX_SCANLINES];
-static uint8_t                  sVramSnapshot[VRAM_SIZE];
-static uint8_t                  sPlttSnapshot[PLTT_SIZE];
-static uint8_t                  sOamSnapshot[OAM_SIZE];
+static struct PpuScanlineState  sScanlineSnapshot[VK_PPU_GBA_HEIGHT];
 static uint16_t                 sExtTilemapSnapshot[VK_PPU_EXT_MAP_LAYERS * VK_PPU_EXT_MAP_W * VK_PPU_EXT_MAP_H];
 static struct VkPpuExtSecSlot   sExtSecCache[VK_PPU_EXT_SEC_MAX_SLOTS];
 static uint8_t                  sExtSecTiles[VK_PPU_EXT_SEC_MAX_SLOTS][VK_PPU_EXT_SEC_TILE_BYTES];
@@ -68,7 +65,7 @@ static uint32_t                 sExtSecTilesDirtyMask[VK_PPU_FRAMES_IN_FLIGHT];
 static uint32_t                 sExtSecFrameCounter = 0;
 static struct VkPpuOamExt       sOamExtStaging[128];
 static struct VkPpuOamExt       sOamExtActive[128];
-static struct VkPpuOamExt       sOamExtSnapshot[128];
+_Static_assert(sizeof(sOamExtActive) == VK_PPU_OAM_EXT_BYTES, "sOamExtActive size mismatch");
 static s32                      sActiveW = VK_PPU_GBA_WIDTH;
 static s32                      sActiveH = VK_PPU_GBA_HEIGHT;
 static s32                      sActiveSafeOffX = 0;
@@ -625,11 +622,6 @@ void VkPpu_CaptureFrame(struct PpuViewport *outViewport,
         REG_DISPSTAT &= (u16)~(INTR_FLAG_HBLANK | INTR_FLAG_VCOUNT);
     }
 
-    memcpy(sVramSnapshot, (const void *)(uintptr_t)VRAM, VRAM_SIZE);
-    memcpy(sPlttSnapshot, (const void *)(uintptr_t)PLTT, PLTT_SIZE);
-    memcpy(sOamSnapshot,  (const void *)(uintptr_t)OAM,  OAM_SIZE);
-    memcpy(sOamExtSnapshot, sOamExtActive, sizeof(sOamExtSnapshot));
-
     if (outViewport != NULL)
     {
         uint32_t dispcnt0 = sScanlineSnapshot[0].dispcnt;
@@ -733,14 +725,14 @@ void VkPpu_UploadAndRecord(VkCommandBuffer cmd, uint32_t frameIdx,
 
     uint32_t slot = frameIdx % VK_PPU_FRAMES_IN_FLIGHT;
     uint32_t scanlineCount = viewport->scanlineCount;
-    if (scanlineCount > VK_PPU_MAX_SCANLINES)
-        scanlineCount = VK_PPU_MAX_SCANLINES;
+    if (scanlineCount > VK_PPU_GBA_HEIGHT)
+        scanlineCount = VK_PPU_GBA_HEIGHT;
 
     // Write-only sequential copies into persistently mapped SSBOs (WC-friendly on Switch)
-    memcpy(sPpu.vramBuf[slot].mapping, sVramSnapshot, VRAM_SIZE);
-    memcpy(sPpu.plttBuf[slot].mapping, sPlttSnapshot, PLTT_SIZE);
-    memcpy(sPpu.oamBuf[slot].mapping,  sOamSnapshot,  OAM_SIZE);
-    memcpy(sPpu.oamExtBuf[slot].mapping, sOamExtSnapshot, VK_PPU_OAM_EXT_BYTES);
+    memcpy(sPpu.vramBuf[slot].mapping,   (const void *)(uintptr_t)VRAM, VRAM_SIZE);
+    memcpy(sPpu.plttBuf[slot].mapping,   (const void *)(uintptr_t)PLTT, PLTT_SIZE);
+    memcpy(sPpu.oamBuf[slot].mapping,    (const void *)(uintptr_t)OAM,  OAM_SIZE);
+    memcpy(sPpu.oamExtBuf[slot].mapping, sOamExtActive, VK_PPU_OAM_EXT_BYTES);
     memcpy(sPpu.scanlineBuf[slot].mapping, sScanlineSnapshot,
            scanlineCount * sizeof(struct PpuScanlineState));
     if (viewport->extendedMask != 0u)
