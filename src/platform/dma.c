@@ -2,6 +2,15 @@
 #include "global.h"
 #include "platform/dma.h"
 #include <stdio.h>
+#include <string.h>
+
+static u32 DecodeDmaCount(int dmaNum, u32 control)
+{
+    u32 count = control & 0xFFFFu;
+    if (count == 0)
+        return (dmaNum == 3) ? 0x10000u : 0x4000u;
+    return count;
+}
 
 struct DMATransfer {
     union {
@@ -48,11 +57,26 @@ void RunDMAs(u32 type)
            (((dma->control & DMA_START_MASK) >> 12) == type))
         {
             //printf("DMA%d src=%p, dest=%p, control=%d\n", dmaNum, dma->src, dma->dst, dma->control);
-            for (int i = 0; i < (dma->size); i++)
+            if (dma->src == NULL || dma->dst == NULL)
             {
-                if ((dma->control) & DMA_32BIT)
-                     *dma->dst32 = *dma->src32;
-                else *dma->dst16 = *dma->src16;
+                if (!(dma->control & DMA_REPEAT))
+                    dma->control &= ~DMA_ENABLE;
+                continue;
+            }
+            for (u32 i = 0; i < dma->size; i++)
+            {
+                if (dma->control & DMA_32BIT)
+                {
+                    u32 val;
+                    memcpy(&val, dma->src, sizeof(val));
+                    memcpy(dma->dst, &val, sizeof(val));
+                }
+                else
+                {
+                    u16 val;
+                    memcpy(&val, dma->src, sizeof(val));
+                    memcpy(dma->dst, &val, sizeof(val));
+                }
 
                 // process destination pointer changes
                 if (((dma->control) & DMA_DEST_MASK) == DMA_DEST_INC)
@@ -67,7 +91,7 @@ void RunDMAs(u32 type)
                             dma->dst32--;
                     else    dma->dst16--;
                 }
-                else if (((dma->control) & DMA_DEST_MASK) == DMA_DEST_RELOAD) // TODO
+                else if (((dma->control) & DMA_DEST_MASK) == DMA_DEST_RELOAD)
                 {
                     if ((dma->control) & DMA_32BIT)
                             dma->dst32++;
@@ -91,7 +115,7 @@ void RunDMAs(u32 type)
 
             if (dma->control & DMA_REPEAT)
             {
-                dma->size = ((&REG_DMA0CNT)[dmaNum * 3] & 0x1FFFF);
+                dma->size = DecodeDmaCount(dmaNum, (&REG_DMA0CNT)[dmaNum * 3]);
                 if (((dma->control) & DMA_DEST_MASK) == DMA_DEST_RELOAD)
                 {
                     dma->dst = DMASet[dmaNum].dst;
@@ -110,7 +134,7 @@ void DmaSet(int dmaNum, const volatile void *src, volatile void *dest, u32 contr
     const void *srcPtr = (const void *)src;
     void *destPtr = (void *)dest;
 
-    if (dmaNum >= DMA_COUNT)
+    if (dmaNum < 0 || dmaNum >= DMA_COUNT)
     {
         fprintf(stderr, "DmaSet with invalid DMA number: dmaNum=%d, src=%p, dest=%p, control=%d\n", dmaNum, srcPtr, destPtr, control);
         return;
@@ -119,7 +143,7 @@ void DmaSet(int dmaNum, const volatile void *src, volatile void *dest, u32 contr
     struct DMATransfer *dma = &DMASet[dmaNum];
     dma->src = srcPtr;
     dma->dst = destPtr;
-    dma->size = control & 0x1ffff;
+    dma->size = DecodeDmaCount(dmaNum, control);
     dma->control = control >> 16;
     
     //todo: get rid of these
@@ -130,7 +154,7 @@ void DmaSet(int dmaNum, const volatile void *src, volatile void *dest, u32 contr
     dma = &DMAList[dmaNum];
     dma->src = srcPtr;
     dma->dst = destPtr;
-    dma->size = control & 0x1ffff;
+    dma->size = DecodeDmaCount(dmaNum, control);
     dma->control = control >> 16;
 
     RunDMAs(DMA_NOW);
