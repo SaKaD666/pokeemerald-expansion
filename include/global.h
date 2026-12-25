@@ -113,11 +113,18 @@
 #define T1_READ_8(ptr)  ((ptr)[0])
 #define T1_READ_16(ptr) ((ptr)[0] | ((ptr)[1] << 8))
 #define T1_READ_32(ptr) ((ptr)[0] | ((ptr)[1] << 8) | ((ptr)[2] << 16) | ((ptr)[3] << 24))
-#define T1_READ_64(ptr) (*(const u64 *)(ptr))
 #ifdef VER_64BIT
-#define T1_READ_PTR(ptr) (u8 *) T1_READ_64(ptr)
+static inline u64 ReadUnalignedU64(const void *ptr)
+{
+    u64 val;
+    memcpy(&val, ptr, sizeof(val));
+    return val;
+}
+#define T1_READ_64(ptr) ReadUnalignedU64(ptr)
+#define T1_READ_PTR(ptr) (u8 *)(uintptr_t)T1_READ_64(ptr)
 #define T1_READ_PTRSIZE(ptr) T1_READ_64(ptr)
 #else
+#define T1_READ_64(ptr) (*(const u64 *)(ptr))
 #define T1_READ_PTR(ptr) (u8 *) T1_READ_32(ptr)
 #define T1_READ_PTRSIZE(ptr) T1_READ_32(ptr)
 #endif
@@ -126,11 +133,12 @@
 #define T2_READ_8(ptr)  ((ptr)[0])
 #define T2_READ_16(ptr) ((ptr)[0] + ((ptr)[1] << 8))
 #define T2_READ_32(ptr) ((ptr)[0] + ((ptr)[1] << 8) + ((ptr)[2] << 16) + ((ptr)[3] << 24))
-#define T2_READ_64(ptr) (*(const u64 *)(ptr))
 #ifdef VER_64BIT
-#define T2_READ_PTR(ptr) (void *) T2_READ_64(ptr)
+#define T2_READ_64(ptr) ReadUnalignedU64(ptr)
+#define T2_READ_PTR(ptr) (void *)(uintptr_t)T2_READ_64(ptr)
 #define T2_READ_PTRSIZE(ptr) T2_READ_64(ptr)
 #else
+#define T2_READ_64(ptr) (*(const u64 *)(ptr))
 #define T2_READ_PTR(ptr) (void *) T2_READ_32(ptr)
 #define T2_READ_PTRSIZE(ptr) T2_READ_32(ptr)
 #endif

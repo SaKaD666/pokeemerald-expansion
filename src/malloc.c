@@ -7,7 +7,11 @@
 static void *sHeapStart;
 static u32 sHeapSize;
 
+#ifdef VER_64BIT
+ALIGNED(8) EWRAM_DATA u8 gHeap[HEAP_SIZE] = {0};
+#else
 ALIGNED(4) EWRAM_DATA u8 gHeap[HEAP_SIZE] = {0};
+#endif
 
 void PutMemBlockHeader(void *block, struct MemBlock *prev, struct MemBlock *next, u32 size)
 {
@@ -35,8 +39,12 @@ static void *AllocInternal(void *heapStart, u32 size, const char *location)
     u32 foundBlockSize;
 
     // Alignment
+#ifdef VER_64BIT
+    size = (size + 7u) & ~7u;
+#else
     if (size & 3)
         size = 4 * ((size / 4) + 1);
+#endif
 
     for (;;)
     {
@@ -138,8 +146,12 @@ static void *AllocZeroedInternal(void *heapStart, u32 size, const char *location
 
     if (mem != NULL)
     {
+#ifdef VER_64BIT
+        size = (size + 7u) & ~7u;
+#else
         if (size & 3)
             size = 4 * ((size / 4) + 1);
+#endif
 
         CpuFill32(0, mem, size);
     }
@@ -149,6 +161,17 @@ static void *AllocZeroedInternal(void *heapStart, u32 size, const char *location
 
 void InitHeap(void *heapStart, u32 heapSize)
 {
+#ifdef VER_64BIT
+    uintptr_t addr = (uintptr_t)heapStart;
+    uintptr_t aligned = (addr + 7u) & ~(uintptr_t)7u;
+    u32 diff = (u32)(aligned - addr);
+    if (diff > 0 && heapSize > diff)
+    {
+        heapStart = (void *)aligned;
+        heapSize -= diff;
+    }
+    heapSize &= ~7u;
+#endif
     sHeapStart = heapStart;
     sHeapSize = heapSize;
     PutFirstMemBlockHeader(heapStart, heapSize);

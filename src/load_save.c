@@ -32,9 +32,15 @@ struct LoadedSaveData
 
 // EWRAM DATA
 EWRAM_DATA struct SaveBlock3 gSaveblock3 = {};
+#ifdef VER_64BIT
+ALIGNED(8) EWRAM_DATA struct SaveBlock2ASLR gSaveblock2 = {0};
+ALIGNED(8) EWRAM_DATA struct SaveBlock1ASLR gSaveblock1 = {0};
+ALIGNED(8) EWRAM_DATA struct PokemonStorageASLR gPokemonStorage = {0};
+#else
 EWRAM_DATA struct SaveBlock2ASLR gSaveblock2 = {0};
 EWRAM_DATA struct SaveBlock1ASLR gSaveblock1 = {0};
 EWRAM_DATA struct PokemonStorageASLR gPokemonStorage = {0};
+#endif
 
 EWRAM_DATA struct LoadedSaveData gLoadedSaveData = {0};
 EWRAM_DATA u32 gLastEncryptionKey = 0;
@@ -82,6 +88,9 @@ void SetSaveBlocksPointers(u16 offset)
     struct SaveBlock1 **sav1_LocalVar = &gSaveBlock1Ptr;
 
     offset = (offset + Random()) & (SAVEBLOCK_MOVE_RANGE - 4);
+#ifdef VER_64BIT
+    offset &= ~7u;
+#endif
 
     gSaveBlock2Ptr = (void *)(&gSaveblock2) + offset;
     *sav1_LocalVar = (void *)(&gSaveblock1) + offset;
@@ -106,9 +115,19 @@ void MoveSaveBlocks_ResetHeap(void)
     gMain.hblankCallback = NULL;
     gTrainerHillVBlankCounter = NULL;
 
+#ifdef VER_64BIT
+    {
+        size_t off1 = (sizeof(struct SaveBlock2) + 7u) & ~(size_t)7u;
+        size_t off2 = (off1 + sizeof(struct SaveBlock1) + 7u) & ~(size_t)7u;
+        saveBlock2Copy = (struct SaveBlock2 *)(gHeap);
+        saveBlock1Copy = (struct SaveBlock1 *)(gHeap + off1);
+        pokemonStorageCopy = (struct PokemonStorage *)(gHeap + off2);
+    }
+#else
     saveBlock2Copy = (struct SaveBlock2 *)(gHeap);
     saveBlock1Copy = (struct SaveBlock1 *)(gHeap + sizeof(struct SaveBlock2));
     pokemonStorageCopy = (struct PokemonStorage *)(gHeap + sizeof(struct SaveBlock2) + sizeof(struct SaveBlock1));
+#endif
 
     // backup the saves.
     *saveBlock2Copy = *gSaveBlock2Ptr;

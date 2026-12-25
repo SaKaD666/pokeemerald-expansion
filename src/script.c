@@ -236,7 +236,7 @@ u32 ScriptReadWord(struct ScriptContext *ctx)
 uintptr_t ScriptReadPointer(struct ScriptContext *ctx)
 {
 #ifdef VER_64BIT
-    uintptr_t value = *(const u64 *)ctx->scriptPtr;
+    uintptr_t value = (uintptr_t)ReadUnalignedU64(ctx->scriptPtr);
     ctx->scriptPtr += 8;
     return value;
 #else

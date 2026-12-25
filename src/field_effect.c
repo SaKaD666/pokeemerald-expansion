@@ -854,7 +854,7 @@ u32 FieldEffectScript_ReadWord(u8 **script)
 static uintptr_t FieldEffectScript_ReadPtr(u8 **script)
 {
 #ifdef VER_64BIT
-    return *(const u64 *)(*script);
+    return (uintptr_t)ReadUnalignedU64(*script);
 #else
     return (uintptr_t)FieldEffectScript_ReadWord(script);
 #endif
