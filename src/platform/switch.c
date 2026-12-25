@@ -228,6 +228,11 @@ static void SwitchShutdown(void)
 #endif
 }
 
+void Platform_Shutdown(void)
+{
+    SwitchShutdown();
+}
+
 #ifndef VIDEO_BACKEND_VULKAN
 static void PresentFrame(void)
 {

@@ -25,6 +25,7 @@ static bool sTurbo = false;
 static u32 sTurboFrame;
 static Uint64 sLastVBlankPerf = 0;
 static SDL_AudioDeviceID sAudioDevice;
+static bool sShutdownDone = false;
 
 extern void AgbMain(void);
 extern void MainLoop(void);
@@ -158,22 +159,46 @@ bool Platform_ShouldRunAudio(void)
     return !sTurbo || ((sTurboFrame & 3) == 0);
 }
 
+void Platform_Shutdown(void)
+{
+    if (sShutdownDone)
+        return;
+    sShutdownDone = true;
+
+    Platform_ForceFlushSave();
+    if (sAudioDevice != 0)
+    {
+        SDL_CloseAudioDevice(sAudioDevice);
+        sAudioDevice = 0;
+    }
+#ifdef VIDEO_BACKEND_VULKAN
+    Video_Shutdown();
+#else
+    if (sdlTexture != NULL)
+    {
+        SDL_DestroyTexture(sdlTexture);
+        sdlTexture = NULL;
+    }
+    if (sdlRenderer != NULL)
+    {
+        SDL_DestroyRenderer(sdlRenderer);
+        sdlRenderer = NULL;
+    }
+#endif
+    if (sdlWindow != NULL)
+    {
+        SDL_DestroyWindow(sdlWindow);
+        sdlWindow = NULL;
+    }
+    SDL_Quit();
+}
+
 void VBlankIntrWait(void)
 {
     ProcessEvents();
     if (!isRunning)
     {
-        Platform_ForceFlushSave();
-        if (sAudioDevice != 0)
-            SDL_CloseAudioDevice(sAudioDevice);
-#ifdef VIDEO_BACKEND_VULKAN
-        Video_Shutdown();
-#else
-        SDL_DestroyTexture(sdlTexture);
-        SDL_DestroyRenderer(sdlRenderer);
-#endif
-        SDL_DestroyWindow(sdlWindow);
-        SDL_Quit();
+        Platform_Shutdown();
         exit(EXIT_SUCCESS);
     }
 
@@ -318,18 +343,7 @@ int main(void)
 
     AgbMain();
 
-    if (sAudioDevice != 0)
-        SDL_CloseAudioDevice(sAudioDevice);
-
-#ifdef VIDEO_BACKEND_VULKAN
-    Video_Shutdown();
-#else
-    SDL_DestroyTexture(sdlTexture);
-    SDL_DestroyRenderer(sdlRenderer);
-#endif
-    SDL_DestroyWindow(sdlWindow);
-    Platform_ForceFlushSave();
-    SDL_Quit();
+    Platform_Shutdown();
     return 0;
 }
 #endif

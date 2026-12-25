@@ -28,7 +28,7 @@ void MgbaAssert(const char *pFile, s32 nLine, const char *pExpression, bool32 nS
 void SiiRtcProtect(void) {}
 void SoftReset(u32 resetFlags)
 {
-    Platform_ForceFlushSave();
+    Platform_Shutdown();
     puts("Soft Reset called. Exiting.");
     exit(0);
 }
