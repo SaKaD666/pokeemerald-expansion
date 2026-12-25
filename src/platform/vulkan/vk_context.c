@@ -57,13 +57,14 @@ struct VkContext
     VkImageView swapchainViews[VK_MAX_SWAP_IMAGES];
     VkFramebuffer framebuffers[VK_MAX_SWAP_IMAGES];
     VkSemaphore renderFinished[VK_MAX_SWAP_IMAGES];
+    VkFence imagesInFlight[VK_MAX_SWAP_IMAGES];
 
     VkRenderPass renderPass;
     VkDescriptorSetLayout descriptorSetLayout;
     VkPipelineLayout pipelineLayout;
     VkPipeline pipeline;
     VkDescriptorPool descriptorPool;
-    VkDescriptorSet presentDescSets[VK_LCD_TILE_COUNT];
+    VkDescriptorSet presentDescSets[VK_FRAMES_IN_FLIGHT][VK_LCD_TILE_COUNT];
 
     VkCommandPool commandPool;
     VkCommandBuffer commandBuffers[VK_FRAMES_IN_FLIGHT];
@@ -71,11 +72,11 @@ struct VkContext
     VkFence inFlight[VK_FRAMES_IN_FLIGHT];
     u32 currentFrame;
 
-    VkImage frameImage;
-    VkDeviceMemory frameImageMem;
-    VkImageView frameImageView;
+    VkImage frameImage[VK_FRAMES_IN_FLIGHT];
+    VkDeviceMemory frameImageMem[VK_FRAMES_IN_FLIGHT];
+    VkImageView frameImageView[VK_FRAMES_IN_FLIGHT];
     VkSampler frameSampler;
-    bool frameImageInReadOnly;
+    bool frameImageInReadOnly[VK_FRAMES_IN_FLIGHT];
 
     VkImage lcdTileImages[VK_LCD_TILE_COUNT];
     VkDeviceMemory lcdTileMem[VK_LCD_TILE_COUNT];
@@ -504,6 +505,8 @@ static void DestroySwapchainResources(void)
         }
         sVk.swapchainImages[i] = VK_NULL_HANDLE;
     }
+    for (u32 i = 0; i < VK_MAX_SWAP_IMAGES; i++)
+        sVk.imagesInFlight[i] = VK_NULL_HANDLE;
     sVk.swapchainImageCount = 0;
 
     if (sVk.swapchain != VK_NULL_HANDLE)
@@ -743,6 +746,9 @@ static bool CreateSwapchain(bool createRenderPass)
         }
     }
 
+    for (u32 i = 0; i < VK_MAX_SWAP_IMAGES; i++)
+        sVk.imagesInFlight[i] = VK_NULL_HANDLE;
+
     sVk.needsRecreate = false;
     return true;
 }
@@ -764,67 +770,71 @@ static bool RecreateSwapchain(void)
 
 static bool CreateFrameResources(void)
 {
-    VkImageCreateInfo imgInfo = {
-        .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
-        .imageType = VK_IMAGE_TYPE_2D,
-        .format = VK_FORMAT_R8G8B8A8_UNORM,
-        .extent = { VK_FRAME_MAX_W, VK_FRAME_MAX_H, 1 },
-        .mipLevels = 1,
-        .arrayLayers = 1,
-        .samples = VK_SAMPLE_COUNT_1_BIT,
-        .tiling = VK_IMAGE_TILING_OPTIMAL,
-        .usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_STORAGE_BIT,
-        .sharingMode = VK_SHARING_MODE_EXCLUSIVE,
-        .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED,
-    };
-    VkResult res = vkCreateImage(sVk.device, &imgInfo, NULL, &sVk.frameImage);
-    if (res != VK_SUCCESS)
+    for (u32 i = 0; i < VK_FRAMES_IN_FLIGHT; i++)
     {
-        fprintf(stderr, "vk: vkCreateImage failed (%d)\n", (int)res);
-        return false;
-    }
+        VkImageCreateInfo imgInfo = {
+            .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
+            .imageType = VK_IMAGE_TYPE_2D,
+            .format = VK_FORMAT_R8G8B8A8_UNORM,
+            .extent = { VK_FRAME_MAX_W, VK_FRAME_MAX_H, 1 },
+            .mipLevels = 1,
+            .arrayLayers = 1,
+            .samples = VK_SAMPLE_COUNT_1_BIT,
+            .tiling = VK_IMAGE_TILING_OPTIMAL,
+            .usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_STORAGE_BIT,
+            .sharingMode = VK_SHARING_MODE_EXCLUSIVE,
+            .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED,
+        };
+        VkResult res = vkCreateImage(sVk.device, &imgInfo, NULL, &sVk.frameImage[i]);
+        if (res != VK_SUCCESS)
+        {
+            fprintf(stderr, "vk: vkCreateImage(%u) failed (%d)\n", i, (int)res);
+            return false;
+        }
 
-    VkMemoryRequirements imgReq;
-    vkGetImageMemoryRequirements(sVk.device, sVk.frameImage, &imgReq);
-    bool found = false;
-    u32 memType = FindMemoryType(imgReq.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, &found);
-    if (!found)
-    {
-        fprintf(stderr, "vk: no DEVICE_LOCAL memory for frame image\n");
-        return false;
-    }
+        VkMemoryRequirements imgReq;
+        vkGetImageMemoryRequirements(sVk.device, sVk.frameImage[i], &imgReq);
+        bool found = false;
+        u32 memType = FindMemoryType(imgReq.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, &found);
+        if (!found)
+        {
+            fprintf(stderr, "vk: no DEVICE_LOCAL memory for frame image %u\n", i);
+            return false;
+        }
 
-    VkMemoryAllocateInfo imgAlloc = {
-        .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
-        .allocationSize = imgReq.size,
-        .memoryTypeIndex = memType,
-    };
-    res = vkAllocateMemory(sVk.device, &imgAlloc, NULL, &sVk.frameImageMem);
-    if (res != VK_SUCCESS)
-    {
-        fprintf(stderr, "vk: vkAllocateMemory(frameImage) failed (%d)\n", (int)res);
-        return false;
-    }
-    vkBindImageMemory(sVk.device, sVk.frameImage, sVk.frameImageMem, 0);
+        VkMemoryAllocateInfo imgAlloc = {
+            .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
+            .allocationSize = imgReq.size,
+            .memoryTypeIndex = memType,
+        };
+        res = vkAllocateMemory(sVk.device, &imgAlloc, NULL, &sVk.frameImageMem[i]);
+        if (res != VK_SUCCESS)
+        {
+            fprintf(stderr, "vk: vkAllocateMemory(frameImage %u) failed (%d)\n", i, (int)res);
+            return false;
+        }
+        vkBindImageMemory(sVk.device, sVk.frameImage[i], sVk.frameImageMem[i], 0);
 
-    VkImageViewCreateInfo viewInfo = {
-        .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
-        .image = sVk.frameImage,
-        .viewType = VK_IMAGE_VIEW_TYPE_2D,
-        .format = VK_FORMAT_R8G8B8A8_UNORM,
-        .subresourceRange = {
-            .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
-            .baseMipLevel = 0,
-            .levelCount = 1,
-            .baseArrayLayer = 0,
-            .layerCount = 1,
-        },
-    };
-    res = vkCreateImageView(sVk.device, &viewInfo, NULL, &sVk.frameImageView);
-    if (res != VK_SUCCESS)
-    {
-        fprintf(stderr, "vk: vkCreateImageView(frameImage) failed (%d)\n", (int)res);
-        return false;
+        VkImageViewCreateInfo viewInfo = {
+            .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
+            .image = sVk.frameImage[i],
+            .viewType = VK_IMAGE_VIEW_TYPE_2D,
+            .format = VK_FORMAT_R8G8B8A8_UNORM,
+            .subresourceRange = {
+                .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
+                .baseMipLevel = 0,
+                .levelCount = 1,
+                .baseArrayLayer = 0,
+                .layerCount = 1,
+            },
+        };
+        res = vkCreateImageView(sVk.device, &viewInfo, NULL, &sVk.frameImageView[i]);
+        if (res != VK_SUCCESS)
+        {
+            fprintf(stderr, "vk: vkCreateImageView(frameImage %u) failed (%d)\n", i, (int)res);
+            return false;
+        }
+        sVk.frameImageInReadOnly[i] = false;
     }
 
     VkSamplerCreateInfo sampInfo = {
@@ -837,12 +847,14 @@ static bool CreateFrameResources(void)
         .addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,
         .maxLod = 0.0f,
     };
-    res = vkCreateSampler(sVk.device, &sampInfo, NULL, &sVk.frameSampler);
+    VkResult res = vkCreateSampler(sVk.device, &sampInfo, NULL, &sVk.frameSampler);
     if (res != VK_SUCCESS)
     {
         fprintf(stderr, "vk: vkCreateSampler failed (%d)\n", (int)res);
         return false;
     }
+
+    bool found = false;
 
     for (u32 i = 0; i < VK_FRAMES_IN_FLIGHT; i++)
     {
@@ -1126,11 +1138,11 @@ static bool CreateDescriptors(void)
 
     VkDescriptorPoolSize poolSize = {
         .type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
-        .descriptorCount = 2 * VK_LCD_TILE_COUNT,
+        .descriptorCount = 2 * VK_FRAMES_IN_FLIGHT * VK_LCD_TILE_COUNT,
     };
     VkDescriptorPoolCreateInfo poolInfo = {
         .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO,
-        .maxSets = VK_LCD_TILE_COUNT,
+        .maxSets = VK_FRAMES_IN_FLIGHT * VK_LCD_TILE_COUNT,
         .poolSizeCount = 1,
         .pPoolSizes = &poolSize,
     };
@@ -1145,50 +1157,53 @@ static bool CreateDescriptors(void)
     for (u32 i = 0; i < VK_LCD_TILE_COUNT; i++)
         layouts[i] = sVk.descriptorSetLayout;
 
-    VkDescriptorSetAllocateInfo allocInfo = {
-        .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO,
-        .descriptorPool = sVk.descriptorPool,
-        .descriptorSetCount = VK_LCD_TILE_COUNT,
-        .pSetLayouts = layouts,
-    };
-    res = vkAllocateDescriptorSets(sVk.device, &allocInfo, sVk.presentDescSets);
-    if (res != VK_SUCCESS)
+    for (u32 f = 0; f < VK_FRAMES_IN_FLIGHT; f++)
     {
-        fprintf(stderr, "vk: vkAllocateDescriptorSets failed (%d)\n", (int)res);
-        return false;
-    }
+        VkDescriptorSetAllocateInfo allocInfo = {
+            .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO,
+            .descriptorPool = sVk.descriptorPool,
+            .descriptorSetCount = VK_LCD_TILE_COUNT,
+            .pSetLayouts = layouts,
+        };
+        res = vkAllocateDescriptorSets(sVk.device, &allocInfo, sVk.presentDescSets[f]);
+        if (res != VK_SUCCESS)
+        {
+            fprintf(stderr, "vk: vkAllocateDescriptorSets(%u) failed (%d)\n", f, (int)res);
+            return false;
+        }
 
-    for (u32 i = 0; i < VK_LCD_TILE_COUNT; i++)
-    {
-        VkDescriptorImageInfo frameInfo = {
-            .sampler = sVk.frameSampler,
-            .imageView = sVk.frameImageView,
-            .imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-        };
-        VkDescriptorImageInfo tileInfo = {
-            .sampler = sVk.lcdTileSampler,
-            .imageView = sVk.lcdTileViews[i],
-            .imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-        };
-        VkWriteDescriptorSet writes[2] = {
-            {
-                .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
-                .dstSet = sVk.presentDescSets[i],
-                .dstBinding = 0,
-                .descriptorCount = 1,
-                .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
-                .pImageInfo = &frameInfo,
-            },
-            {
-                .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
-                .dstSet = sVk.presentDescSets[i],
-                .dstBinding = 1,
-                .descriptorCount = 1,
-                .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
-                .pImageInfo = &tileInfo,
-            },
-        };
-        vkUpdateDescriptorSets(sVk.device, 2, writes, 0, NULL);
+        for (u32 i = 0; i < VK_LCD_TILE_COUNT; i++)
+        {
+            VkDescriptorImageInfo frameInfo = {
+                .sampler = sVk.frameSampler,
+                .imageView = sVk.frameImageView[f],
+                .imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+            };
+            VkDescriptorImageInfo tileInfo = {
+                .sampler = sVk.lcdTileSampler,
+                .imageView = sVk.lcdTileViews[i],
+                .imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+            };
+            VkWriteDescriptorSet writes[2] = {
+                {
+                    .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+                    .dstSet = sVk.presentDescSets[f][i],
+                    .dstBinding = 0,
+                    .descriptorCount = 1,
+                    .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+                    .pImageInfo = &frameInfo,
+                },
+                {
+                    .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+                    .dstSet = sVk.presentDescSets[f][i],
+                    .dstBinding = 1,
+                    .descriptorCount = 1,
+                    .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+                    .pImageInfo = &tileInfo,
+                },
+            };
+            vkUpdateDescriptorSets(sVk.device, 2, writes, 0, NULL);
+        }
     }
     return true;
 }
@@ -1529,7 +1544,27 @@ fail:
     return false;
 }
 
-static void RecordPresentPass(VkCommandBuffer cmd, u32 imageIndex, u32 width, u32 height)
+static void ResetDeadFence(u32 f)
+{
+    VkFence oldFence = sVk.inFlight[f];
+    for (u32 i = 0; i < VK_MAX_SWAP_IMAGES; i++)
+    {
+        if (sVk.imagesInFlight[i] == oldFence)
+            sVk.imagesInFlight[i] = VK_NULL_HANDLE;
+    }
+    if (oldFence != VK_NULL_HANDLE)
+        vkDestroyFence(sVk.device, oldFence, NULL);
+    VkFenceCreateInfo fenceInfo = {
+        .sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO,
+        .flags = VK_FENCE_CREATE_SIGNALED_BIT,
+    };
+    sVk.inFlight[f] = VK_NULL_HANDLE;
+    if (vkCreateFence(sVk.device, &fenceInfo, NULL, &sVk.inFlight[f]) != VK_SUCCESS)
+        fprintf(stderr, "vk: failed recreating fence %u after submit error\n", f);
+    sVk.needsRecreate = true;
+}
+
+static void RecordPresentPass(VkCommandBuffer cmd, u32 frameIdx, u32 imageIndex, u32 width, u32 height)
 {
     VkClearValue clearColor = { .color = { .float32 = { 0.0f, 0.0f, 0.0f, 1.0f } } };
     VkRenderPassBeginInfo rpBegin = {
@@ -1556,7 +1591,7 @@ static void RecordPresentPass(VkCommandBuffer cmd, u32 imageIndex, u32 width, u3
         lcdStrength = sLcdParams.lcdStrength;
     }
 
-    VkDescriptorSet descSet = sVk.presentDescSets[descIdx];
+    VkDescriptorSet descSet = sVk.presentDescSets[frameIdx][descIdx];
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, sVk.pipeline);
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, sVk.pipelineLayout, 0, 1, &descSet, 0, NULL);
 
@@ -1607,6 +1642,13 @@ void Video_PresentPpuFrame(void)
             return;
     }
 
+    if (sVk.swapchain == VK_NULL_HANDLE)
+    {
+        RecreateSwapchain();
+        if (sVk.swapchain == VK_NULL_HANDLE)
+            return;
+    }
+
     u32 f = sVk.currentFrame;
     vkWaitForFences(sVk.device, 1, &sVk.inFlight[f], VK_TRUE, UINT64_MAX);
 
@@ -1623,8 +1665,11 @@ void Video_PresentPpuFrame(void)
         fprintf(stderr, "vk: vkAcquireNextImageKHR failed (%d)\n", (int)res);
         return;
     }
+    if (res == VK_SUBOPTIMAL_KHR)
+        sVk.needsRecreate = true;
 
-    vkResetFences(sVk.device, 1, &sVk.inFlight[f]);
+    if (sVk.imagesInFlight[imageIndex] != VK_NULL_HANDLE && sVk.imagesInFlight[imageIndex] != sVk.inFlight[f])
+        vkWaitForFences(sVk.device, 1, &sVk.imagesInFlight[imageIndex], VK_TRUE, UINT64_MAX);
 
     VkCommandBuffer cmd = sVk.commandBuffers[f];
     vkResetCommandBuffer(cmd, 0);
@@ -1637,17 +1682,17 @@ void Video_PresentPpuFrame(void)
 
     VkImageMemoryBarrier toCompute = {
         .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER,
-        .srcAccessMask = sVk.frameImageInReadOnly ? VK_ACCESS_SHADER_READ_BIT : 0,
+        .srcAccessMask = sVk.frameImageInReadOnly[f] ? VK_ACCESS_SHADER_READ_BIT : 0,
         .dstAccessMask = VK_ACCESS_SHADER_WRITE_BIT,
-        .oldLayout = sVk.frameImageInReadOnly ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL : VK_IMAGE_LAYOUT_UNDEFINED,
+        .oldLayout = sVk.frameImageInReadOnly[f] ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL : VK_IMAGE_LAYOUT_UNDEFINED,
         .newLayout = VK_IMAGE_LAYOUT_GENERAL,
         .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
         .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
-        .image = sVk.frameImage,
+        .image = sVk.frameImage[f],
         .subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 },
     };
     vkCmdPipelineBarrier(cmd,
-        sVk.frameImageInReadOnly ? VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT : VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
+        sVk.frameImageInReadOnly[f] ? VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT : VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
         VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
         0, 0, NULL, 0, NULL, 1, &toCompute);
 
@@ -1661,17 +1706,20 @@ void Video_PresentPpuFrame(void)
         .newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
         .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
         .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
-        .image = sVk.frameImage,
+        .image = sVk.frameImage[f],
         .subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 },
     };
     vkCmdPipelineBarrier(cmd,
         VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
         VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
         0, 0, NULL, 0, NULL, 1, &toSample);
-    sVk.frameImageInReadOnly = true;
+    sVk.frameImageInReadOnly[f] = true;
 
-    RecordPresentPass(cmd, imageIndex, ppuVp.outW, ppuVp.outH);
+    RecordPresentPass(cmd, f, imageIndex, ppuVp.outW, ppuVp.outH);
     vkEndCommandBuffer(cmd);
+
+    sVk.imagesInFlight[imageIndex] = sVk.inFlight[f];
+    vkResetFences(sVk.device, 1, &sVk.inFlight[f]);
 
     VkPipelineStageFlags waitStage = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
     VkSubmitInfo submitInfo = {
@@ -1688,6 +1736,7 @@ void Video_PresentPpuFrame(void)
     if (res != VK_SUCCESS)
     {
         fprintf(stderr, "vk: vkQueueSubmit failed (%d)\n", (int)res);
+        ResetDeadFence(f);
         return;
     }
 
@@ -1725,6 +1774,13 @@ void Video_PresentRgb555(const u16 *pixels, u32 width, u32 height)
             return;
     }
 
+    if (sVk.swapchain == VK_NULL_HANDLE)
+    {
+        RecreateSwapchain();
+        if (sVk.swapchain == VK_NULL_HANDLE)
+            return;
+    }
+
     u32 f = sVk.currentFrame;
     vkWaitForFences(sVk.device, 1, &sVk.inFlight[f], VK_TRUE, UINT64_MAX);
 
@@ -1741,8 +1797,11 @@ void Video_PresentRgb555(const u16 *pixels, u32 width, u32 height)
         fprintf(stderr, "vk: vkAcquireNextImageKHR failed (%d)\n", (int)res);
         return;
     }
+    if (res == VK_SUBOPTIMAL_KHR)
+        sVk.needsRecreate = true;
 
-    vkResetFences(sVk.device, 1, &sVk.inFlight[f]);
+    if (sVk.imagesInFlight[imageIndex] != VK_NULL_HANDLE && sVk.imagesInFlight[imageIndex] != sVk.inFlight[f])
+        vkWaitForFences(sVk.device, 1, &sVk.imagesInFlight[imageIndex], VK_TRUE, UINT64_MAX);
 
     u32 *dst = (u32 *)sVk.stagingMapped[f];
     u32 count = width * height;
@@ -1760,17 +1819,17 @@ void Video_PresentRgb555(const u16 *pixels, u32 width, u32 height)
 
     VkImageMemoryBarrier toTransfer = {
         .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER,
-        .srcAccessMask = 0,
+        .srcAccessMask = sVk.frameImageInReadOnly[f] ? VK_ACCESS_SHADER_READ_BIT : 0,
         .dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT,
-        .oldLayout = VK_IMAGE_LAYOUT_UNDEFINED,
+        .oldLayout = sVk.frameImageInReadOnly[f] ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL : VK_IMAGE_LAYOUT_UNDEFINED,
         .newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
         .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
         .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
-        .image = sVk.frameImage,
+        .image = sVk.frameImage[f],
         .subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 },
     };
     vkCmdPipelineBarrier(cmd,
-        VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
+        sVk.frameImageInReadOnly[f] ? VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT : VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
         VK_PIPELINE_STAGE_TRANSFER_BIT,
         0, 0, NULL, 0, NULL, 1, &toTransfer);
 
@@ -1782,7 +1841,7 @@ void Video_PresentRgb555(const u16 *pixels, u32 width, u32 height)
         .imageOffset = { 0, 0, 0 },
         .imageExtent = { width, height, 1 },
     };
-    vkCmdCopyBufferToImage(cmd, sVk.stagingBuffers[f], sVk.frameImage,
+    vkCmdCopyBufferToImage(cmd, sVk.stagingBuffers[f], sVk.frameImage[f],
         VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
 
     VkImageMemoryBarrier toSample = {
@@ -1793,17 +1852,20 @@ void Video_PresentRgb555(const u16 *pixels, u32 width, u32 height)
         .newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
         .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
         .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
-        .image = sVk.frameImage,
+        .image = sVk.frameImage[f],
         .subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 },
     };
     vkCmdPipelineBarrier(cmd,
         VK_PIPELINE_STAGE_TRANSFER_BIT,
         VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
         0, 0, NULL, 0, NULL, 1, &toSample);
-    sVk.frameImageInReadOnly = true;
+    sVk.frameImageInReadOnly[f] = true;
 
-    RecordPresentPass(cmd, imageIndex, width, height);
+    RecordPresentPass(cmd, f, imageIndex, width, height);
     vkEndCommandBuffer(cmd);
+
+    sVk.imagesInFlight[imageIndex] = sVk.inFlight[f];
+    vkResetFences(sVk.device, 1, &sVk.inFlight[f]);
 
     VkPipelineStageFlags waitStage = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
     VkSubmitInfo submitInfo = {
@@ -1820,6 +1882,7 @@ void Video_PresentRgb555(const u16 *pixels, u32 width, u32 height)
     if (res != VK_SUCCESS)
     {
         fprintf(stderr, "vk: vkQueueSubmit failed (%d)\n", (int)res);
+        ResetDeadFence(f);
         return;
     }
 
@@ -1884,12 +1947,15 @@ void Video_Shutdown(void)
             vkDestroyCommandPool(sVk.device, sVk.commandPool, NULL);
         if (sVk.frameSampler != VK_NULL_HANDLE)
             vkDestroySampler(sVk.device, sVk.frameSampler, NULL);
-        if (sVk.frameImageView != VK_NULL_HANDLE)
-            vkDestroyImageView(sVk.device, sVk.frameImageView, NULL);
-        if (sVk.frameImage != VK_NULL_HANDLE)
-            vkDestroyImage(sVk.device, sVk.frameImage, NULL);
-        if (sVk.frameImageMem != VK_NULL_HANDLE)
-            vkFreeMemory(sVk.device, sVk.frameImageMem, NULL);
+        for (u32 i = 0; i < VK_FRAMES_IN_FLIGHT; i++)
+        {
+            if (sVk.frameImageView[i] != VK_NULL_HANDLE)
+                vkDestroyImageView(sVk.device, sVk.frameImageView[i], NULL);
+            if (sVk.frameImage[i] != VK_NULL_HANDLE)
+                vkDestroyImage(sVk.device, sVk.frameImage[i], NULL);
+            if (sVk.frameImageMem[i] != VK_NULL_HANDLE)
+                vkFreeMemory(sVk.device, sVk.frameImageMem[i], NULL);
+        }
         if (sVk.descriptorPool != VK_NULL_HANDLE)
             vkDestroyDescriptorPool(sVk.device, sVk.descriptorPool, NULL);
         if (sVk.descriptorSetLayout != VK_NULL_HANDLE)

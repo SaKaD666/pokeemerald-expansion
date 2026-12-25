@@ -342,7 +342,7 @@ static void DestroyMappedStorageBuffer(VkDevice device, struct VkPpuMappedBuf *b
 }
 
 bool VkPpu_Init(VkPhysicalDevice physicalDevice, VkDevice device,
-                VkImageView outStorageView)
+                const VkImageView outStorageViews[VK_PPU_FRAMES_IN_FLIGHT])
 {
     memset(&sPpu, 0, sizeof(sPpu));
     memset(sExtSecCache, 0, sizeof(sExtSecCache));
@@ -474,12 +474,12 @@ bool VkPpu_Init(VkPhysicalDevice physicalDevice, VkDevice device,
         return false;
     }
 
-    VkDescriptorImageInfo imgInfo = {
-        .imageView   = outStorageView,
-        .imageLayout = VK_IMAGE_LAYOUT_GENERAL,
-    };
     for (uint32_t i = 0; i < VK_PPU_FRAMES_IN_FLIGHT; i++)
     {
+        VkDescriptorImageInfo imgInfo = {
+            .imageView   = outStorageViews[i],
+            .imageLayout = VK_IMAGE_LAYOUT_GENERAL,
+        };
         VkDescriptorBufferInfo bufInfos[7] = {
             { .buffer = sPpu.vramBuf[i].buffer,       .offset = 0, .range = VRAM_SIZE },
             { .buffer = sPpu.plttBuf[i].buffer,       .offset = 0, .range = PLTT_SIZE },
