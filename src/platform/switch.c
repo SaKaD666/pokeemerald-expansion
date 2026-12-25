@@ -140,6 +140,17 @@ static void ClearFramebuffers(void)
 }
 #endif
 
+static void ApplyOperationModeResolution(void)
+{
+    NWindow *win = nwindowGetDefault();
+    if (!win)
+        return;
+    if (appletGetOperationMode() == AppletOperationMode_Console)
+        nwindowSetDimensions(win, 1920, 1080);
+    else
+        nwindowSetDimensions(win, 1280, 720);
+}
+
 static void OnAppletHook(AppletHookType hook, void *param)
 {
     (void)param;
@@ -166,6 +177,7 @@ static void OnAppletHook(AppletHookType hook, void *param)
     }
 #ifdef VIDEO_BACKEND_VULKAN
     case AppletHookType_OnOperationMode:
+        ApplyOperationModeResolution();
         Video_RequestSwapchainRecreate();
         break;
 #endif
@@ -437,6 +449,8 @@ int main(int argc, char *argv[])
 {
     (void)argc;
     (void)argv;
+
+    ApplyOperationModeResolution();
 
 #ifdef VIDEO_BACKEND_VULKAN
     if (!Video_Init())
