@@ -1,6 +1,7 @@
 #ifdef PORTABLE
 #include "global.h"
 #include <stdio.h>
+#include <stdint.h>
 #include <string.h>
 #ifndef DBGPRINTF
 #define DBGPRINTF(...) fprintf(stderr, __VA_ARGS__)
@@ -106,6 +107,8 @@ s32 Div(s32 num, s32 denom)
 {
     if (denom == 0)
         return 0;
+    if (num == INT32_MIN && denom == -1)
+        return INT32_MIN;
     return num / denom;
 }
 
