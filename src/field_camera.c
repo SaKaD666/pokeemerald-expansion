@@ -106,6 +106,29 @@ struct ExtTilemapCacheKey
 
 static struct ExtTilemapCacheKey sExtTilemapCacheKey;
 
+static bool8 ExtTilemapCacheKeyEquals(const struct ExtTilemapCacheKey *a,
+                                      const struct ExtTilemapCacheKey *b)
+{
+    return a->mapLayout == b->mapLayout
+        && a->backupMapPtr == b->backupMapPtr
+        && a->backupMapW == b->backupMapW
+        && a->backupMapH == b->backupMapH
+        && a->camMetaX == b->camMetaX
+        && a->camMetaY == b->camMetaY
+        && a->tileOffX == b->tileOffX
+        && a->tileOffY == b->tileOffY
+        && a->mapRevision == b->mapRevision
+        && a->doorRevision == b->doorRevision
+        && a->widthTiles == b->widthTiles
+        && a->heightTiles == b->heightTiles
+        && a->originOffsetMetaX == b->originOffsetMetaX
+        && a->originOffsetMetaY == b->originOffsetMetaY
+        && a->outBg1 == b->outBg1
+        && a->outBg2 == b->outBg2
+        && a->outBg3 == b->outBg3
+        && a->outMetaSlots == b->outMetaSlots;
+}
+
 void FieldCamera_InvalidateExtendedCache(void)
 {
     sExtTilemapCacheKey.valid = FALSE;
@@ -264,7 +287,6 @@ bool8 FieldCamera_FillExtendedTilemaps(u16 *outBg1, u16 *outBg2, u16 *outBg3,
     if (outTileOffY != NULL)
         *outTileOffY = sFieldCameraOffset.yTileOffset;
 
-    memset(&key, 0, sizeof(key));
     key.valid             = TRUE;
     key.mapLayout         = mapLayout;
     key.backupMapPtr      = gBackupMapLayout.map;
@@ -286,7 +308,7 @@ bool8 FieldCamera_FillExtendedTilemaps(u16 *outBg1, u16 *outBg2, u16 *outBg3,
     key.outMetaSlots      = outMetaSlots;
 
     if (sExtTilemapCacheKey.valid
-        && memcmp(&sExtTilemapCacheKey, &key, sizeof(key)) == 0)
+        && ExtTilemapCacheKeyEquals(&sExtTilemapCacheKey, &key))
     {
         return TRUE;
     }
