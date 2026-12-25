@@ -1,6 +1,7 @@
 #ifndef GUARD_DMA_H
 #define GUARD_DMA_H
 
+#include <stdbool.h>
 #include "global.h"
 
 #define DMA_COUNT 4
@@ -13,4 +14,5 @@ enum {
 };
 
 void RunDMAs(u32 type);
+bool Dma_HasActiveHBlank(void);
 #endif

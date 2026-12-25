@@ -20,6 +20,19 @@ struct DMATransfer {
 
 struct DMATransfer DMASet[DMA_COUNT];
 
+bool Dma_HasActiveHBlank(void)
+{
+    for (int dmaNum = 0; dmaNum < DMA_COUNT; dmaNum++)
+    {
+        u32 dmaCntReg = (&REG_DMA0CNT)[dmaNum * 3];
+        if ((((dmaCntReg >> 16) & DMA_ENABLE) != 0)
+            && ((DMAList[dmaNum].control & DMA_ENABLE) != 0)
+            && (((DMAList[dmaNum].control & DMA_START_MASK) >> 12) == DMA_HBLANK))
+            return true;
+    }
+    return false;
+}
+
 void RunDMAs(u32 type)
 {
     for (int dmaNum = 0; dmaNum < DMA_COUNT; dmaNum++)

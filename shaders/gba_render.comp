@@ -776,11 +776,20 @@ void main()
         int maxSy = max(int(vp.scanlineCount) - 1, 0);
         uint maxMosX = 0u;
         uint maxMosY = 0u;
-        for (int dy = 0; dy < 8; dy++)
+        if (maxSy == 0)
         {
-            uint mos = scanlines[clamp(y0 + dy, 0, maxSy)].mosaic;
-            maxMosX = max(maxMosX, (mos >> 8) & 0xFu);
-            maxMosY = max(maxMosY, (mos >> 12) & 0xFu);
+            uint mos = scanlines[0].mosaic;
+            maxMosX = (mos >> 8) & 0xFu;
+            maxMosY = (mos >> 12) & 0xFu;
+        }
+        else
+        {
+            for (int dy = 0; dy < 8; dy++)
+            {
+                uint mos = scanlines[clamp(y0 + dy, 0, maxSy)].mosaic;
+                maxMosX = max(maxMosX, (mos >> 8) & 0xFu);
+                maxMosY = max(maxMosY, (mos >> 12) & 0xFu);
+            }
         }
         sWgObjMosX = maxMosX;
         sWgObjMosY = maxMosY;

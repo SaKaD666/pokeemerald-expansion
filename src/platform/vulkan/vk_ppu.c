@@ -592,34 +592,51 @@ void VkPpu_CaptureFrame(struct PpuViewport *outViewport,
     int32_t  bg3RefX  = SignExtend28(lastBg3X);
     int32_t  bg3RefY  = SignExtend28(lastBg3Y);
 
-    for (uint32_t y = 0; y < VK_PPU_GBA_HEIGHT; y++)
+    bool fastPath = ((REG_DISPSTAT & (DISPSTAT_HBLANK_INTR | DISPSTAT_VCOUNT_INTR)) == 0u)
+                 && !Dma_HasActiveHBlank()
+                 && ((REG_DISPCNT & 7u) == 0u);
+    uint32_t capturedScanlines;
+
+    if (fastPath)
     {
-        REG_VCOUNT = (u16)y;
-        if ((REG_DISPSTAT & DISPSTAT_VCOUNT_INTR)
-            && ((REG_DISPSTAT >> 8) & 0xFFu) == y)
-        {
-            REG_DISPSTAT |= INTR_FLAG_VCOUNT;
-            if (gIntrTable[0] != NULL)
-                gIntrTable[0]();
-        }
-
-        if (REG_BG2X != lastBg2X) { lastBg2X = REG_BG2X; bg2RefX = SignExtend28(lastBg2X); }
-        if (REG_BG2Y != lastBg2Y) { lastBg2Y = REG_BG2Y; bg2RefY = SignExtend28(lastBg2Y); }
-        if (REG_BG3X != lastBg3X) { lastBg3X = REG_BG3X; bg3RefX = SignExtend28(lastBg3X); }
-        if (REG_BG3Y != lastBg3Y) { lastBg3Y = REG_BG3Y; bg3RefY = SignExtend28(lastBg3Y); }
-
-        CaptureScanlineState(&sScanlineSnapshot[y], bg2RefX, bg2RefY, bg3RefX, bg3RefY);
-
-        bg2RefX += (int16_t)REG_BG2PB;
-        bg2RefY += (int16_t)REG_BG2PD;
-        bg3RefX += (int16_t)REG_BG3PB;
-        bg3RefY += (int16_t)REG_BG3PD;
-
-        REG_DISPSTAT |= INTR_FLAG_HBLANK;
-        RunDMAs(DMA_HBLANK);
-        if ((REG_DISPSTAT & DISPSTAT_HBLANK_INTR) && gIntrTable[3] != NULL)
-            gIntrTable[3]();
+        REG_VCOUNT = 0;
+        CaptureScanlineState(&sScanlineSnapshot[0], bg2RefX, bg2RefY, bg3RefX, bg3RefY);
+        REG_VCOUNT = VK_PPU_GBA_HEIGHT - 1;
         REG_DISPSTAT &= (u16)~(INTR_FLAG_HBLANK | INTR_FLAG_VCOUNT);
+        capturedScanlines = 1u;
+    }
+    else
+    {
+        for (uint32_t y = 0; y < VK_PPU_GBA_HEIGHT; y++)
+        {
+            REG_VCOUNT = (u16)y;
+            if ((REG_DISPSTAT & DISPSTAT_VCOUNT_INTR)
+                && ((REG_DISPSTAT >> 8) & 0xFFu) == y)
+            {
+                REG_DISPSTAT |= INTR_FLAG_VCOUNT;
+                if (gIntrTable[0] != NULL)
+                    gIntrTable[0]();
+            }
+
+            if (REG_BG2X != lastBg2X) { lastBg2X = REG_BG2X; bg2RefX = SignExtend28(lastBg2X); }
+            if (REG_BG2Y != lastBg2Y) { lastBg2Y = REG_BG2Y; bg2RefY = SignExtend28(lastBg2Y); }
+            if (REG_BG3X != lastBg3X) { lastBg3X = REG_BG3X; bg3RefX = SignExtend28(lastBg3X); }
+            if (REG_BG3Y != lastBg3Y) { lastBg3Y = REG_BG3Y; bg3RefY = SignExtend28(lastBg3Y); }
+
+            CaptureScanlineState(&sScanlineSnapshot[y], bg2RefX, bg2RefY, bg3RefX, bg3RefY);
+
+            bg2RefX += (int16_t)REG_BG2PB;
+            bg2RefY += (int16_t)REG_BG2PD;
+            bg3RefX += (int16_t)REG_BG3PB;
+            bg3RefY += (int16_t)REG_BG3PD;
+
+            REG_DISPSTAT |= INTR_FLAG_HBLANK;
+            RunDMAs(DMA_HBLANK);
+            if ((REG_DISPSTAT & DISPSTAT_HBLANK_INTR) && gIntrTable[3] != NULL)
+                gIntrTable[3]();
+            REG_DISPSTAT &= (u16)~(INTR_FLAG_HBLANK | INTR_FLAG_VCOUNT);
+        }
+        capturedScanlines = VK_PPU_GBA_HEIGHT;
     }
 
     if (outViewport != NULL)
@@ -649,7 +666,7 @@ void VkPpu_CaptureFrame(struct PpuViewport *outViewport,
             outViewport->outH            = targetH;
             outViewport->safeOffsetX     = (int32_t)((targetW - VK_PPU_GBA_WIDTH) / 2u);
             outViewport->safeOffsetY     = (int32_t)((targetH - VK_PPU_GBA_HEIGHT) / 2u);
-            outViewport->scanlineCount   = VK_PPU_GBA_HEIGHT;
+            outViewport->scanlineCount   = capturedScanlines;
             outViewport->extendedMask    = 0u;
             outViewport->flags           = VK_PPU_FLAG_EXTENDED_VIEW | VK_PPU_FLAG_CLIP_BG0_SAFE;
             outViewport->extOriginPacked = 0u;
@@ -705,7 +722,7 @@ void VkPpu_CaptureFrame(struct PpuViewport *outViewport,
             outViewport->outH            = VK_PPU_GBA_HEIGHT;
             outViewport->safeOffsetX     = 0;
             outViewport->safeOffsetY     = 0;
-            outViewport->scanlineCount   = VK_PPU_GBA_HEIGHT;
+            outViewport->scanlineCount   = capturedScanlines;
             outViewport->extendedMask    = 0u;
             outViewport->flags           = 0u;
             outViewport->extOriginPacked = 0u;
