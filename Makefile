@@ -235,8 +235,8 @@ ifeq ($(TARGET_OS),SWITCH)
   NACPTOOL := $(DEVKITPRO)/tools/bin/nacptool
   PORTABLE_ASAN_CFLAGS :=
   PORTABLE_ASAN_LDFLAGS :=
-  PORTABLE_CFLAGS := $(SWITCH_ARCH) -fsigned-char -ffunction-sections -fdata-sections -g -fno-strict-aliasing -fwrapv -O$(O_LEVEL) -std=gnu17 -Wall -D__SWITCH__ -DTARGET_OS_SWITCH -DVER_64BIT -isystem $(DEVKITPRO)/libnx/include $(PORTABLE_LTO_FLAGS) $(EXTRA_CFLAGS)
-  PORTABLE_LDFLAGS := -specs=$(DEVKITPRO)/libnx/switch.specs $(SWITCH_ARCH) $(PORTABLE_LTO_FLAGS) $(EXTRA_LDFLAGS)
+  PORTABLE_CFLAGS := $(SWITCH_ARCH) -fsigned-char -ffunction-sections -fdata-sections -fno-math-errno -fno-trapping-math -g -fno-strict-aliasing -fwrapv -O$(O_LEVEL) -std=gnu17 -Wall -D__SWITCH__ -DTARGET_OS_SWITCH -DVER_64BIT -isystem $(DEVKITPRO)/libnx/include $(PORTABLE_LTO_FLAGS) $(EXTRA_CFLAGS)
+  PORTABLE_LDFLAGS := -specs=$(DEVKITPRO)/libnx/switch.specs $(SWITCH_ARCH) -Wl,--gc-sections -Wl,-O1 $(PORTABLE_LTO_FLAGS) $(EXTRA_LDFLAGS)
   PORTABLE_LIBS := -L$(DEVKITPRO)/libnx/lib -lnx -lm
   PORTABLE_PLATFORM_CPPFLAGS := -iquote include -DPORTABLE -D__SWITCH__ -DTARGET_OS_SWITCH -DVER_64BIT -D$(TILE_RENDERER) -D$(GAME_VERSION)
   CPPFLAGS += -DPORTABLE -DNONMATCHING -DUBFIX -DMODERN=1 -D__SWITCH__ -DTARGET_OS_SWITCH -DVER_64BIT -D$(TILE_RENDERER) -DNDEBUG -isystem $(DEVKITPRO)/libnx/include
@@ -262,8 +262,8 @@ else
   PORTABLE_ASAN_CFLAGS :=
   PORTABLE_ASAN_LDFLAGS :=
 endif
-  PORTABLE_CFLAGS := $(CFLAGS64) -g -fno-strict-aliasing -fwrapv -O$(O_LEVEL) -std=gnu17 -Wall $(PORTABLE_LTO_FLAGS) $(PORTABLE_ASAN_CFLAGS) $(SDL2_CFLAGS) $(EXTRA_CFLAGS)
-  PORTABLE_LDFLAGS := $(CFLAGS64) $(if $(filter 1,$(IS64BIT)),-no-pie) $(PORTABLE_LTO_FLAGS) $(PORTABLE_ASAN_LDFLAGS) $(EXTRA_LDFLAGS)
+  PORTABLE_CFLAGS := $(CFLAGS64) -ffunction-sections -fdata-sections -fno-math-errno -fno-trapping-math -fno-plt -g -fno-strict-aliasing -fwrapv -O$(O_LEVEL) -std=gnu17 -Wall $(PORTABLE_LTO_FLAGS) $(PORTABLE_ASAN_CFLAGS) $(SDL2_CFLAGS) $(EXTRA_CFLAGS)
+  PORTABLE_LDFLAGS := $(CFLAGS64) $(if $(filter 1,$(IS64BIT)),-no-pie) -Wl,--gc-sections -Wl,-O1 -Wl,--as-needed $(PORTABLE_LTO_FLAGS) $(PORTABLE_ASAN_LDFLAGS) $(EXTRA_LDFLAGS)
   PORTABLE_LIBS := $(SDL2_LIBS) -lm
   PORTABLE_PLATFORM_CPPFLAGS := -iquote include -DPORTABLE -DPLATFORM_SDL2 -D$(TILE_RENDERER) -D$(GAME_VERSION) -DTARGET_OS_LINUX
   CPPFLAGS += -DPORTABLE -DNONMATCHING -DUBFIX -DMODERN=1 -DPLATFORM_SDL2 -D$(TILE_RENDERER) -DTARGET_OS_LINUX -DNDEBUG $(SDL2_CFLAGS)
