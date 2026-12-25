@@ -29,6 +29,19 @@ struct ConnectionFlags
 };
 
 EWRAM_DATA u16 ALIGNED(4) sBackupMapData[MAX_MAP_DATA_SIZE] = {0};
+#ifdef PORTABLE
+static u32 sMapLayoutRevision = 1;
+
+u32 FieldMap_GetRevision(void)
+{
+    return sMapLayoutRevision;
+}
+
+void FieldMap_BumpRevision(void)
+{
+    sMapLayoutRevision++;
+}
+#endif
 EWRAM_DATA struct MapHeader gMapHeader = {0};
 EWRAM_DATA struct Camera gCamera = {0};
 EWRAM_DATA static struct ConnectionFlags sMapConnectionFlags = {0};
@@ -153,18 +166,27 @@ void InitBattlePyramidMap(bool8 setPlayerPosition)
 {
     CpuFastFill16(MAPGRID_UNDEFINED, sBackupMapData, sizeof(sBackupMapData));
     GenerateBattlePyramidFloorLayout(sBackupMapData, setPlayerPosition);
+#ifdef PORTABLE
+    FieldMap_BumpRevision();
+#endif
 }
 
 void InitTrainerHillMap(void)
 {
     CpuFastFill16(MAPGRID_UNDEFINED, sBackupMapData, sizeof(sBackupMapData));
     GenerateTrainerHillFloorLayout(sBackupMapData);
+#ifdef PORTABLE
+    FieldMap_BumpRevision();
+#endif
 }
 
 static void InitMapLayoutData(const struct MapHeader *mapHeader)
 {
     const struct MapLayout *mapLayout = mapHeader->mapLayout;
     CpuFastFill16(MAPGRID_UNDEFINED, sBackupMapData, sizeof(sBackupMapData));
+#ifdef PORTABLE
+    FieldMap_BumpRevision();
+#endif
 
     gBackupMapLayout.map = sBackupMapData;
     gBackupMapLayout.width = mapLayout->width + MAP_OFFSET_W;
@@ -246,6 +268,9 @@ static void FillConnection(s32 x, s32 y, const struct MapHeader *connectedMapHea
         dest += gBackupMapLayout.width;
         src += mapWidth;
     }
+#ifdef PORTABLE
+    FieldMap_BumpRevision();
+#endif
 }
 
 static void FillSouthConnection(const struct MapHeader *mapHeader, const struct MapHeader *connectedMapHeader, s32 offset)
@@ -626,6 +651,9 @@ void MapGridSetMetatileIdAt(s32 x, s32 y, u16 metatile)
         // Elevation is ignored in the argument, but copy metatile ID and collision
         gBackupMapLayout.map[x + y * gBackupMapLayout.width] &= MAPGRID_ELEVATION_MASK;
         gBackupMapLayout.map[x + y * gBackupMapLayout.width] |= metatile & ~MAPGRID_ELEVATION_MASK;
+#ifdef PORTABLE
+        FieldMap_BumpRevision();
+#endif
     }
 }
 
@@ -634,6 +662,9 @@ void MapGridSetMetatileEntryAt(s32 x, s32 y, u16 metatile)
     if (AreCoordsWithinMapGridBounds(x, y))
     {
         gBackupMapLayout.map[x + gBackupMapLayout.width * y] = metatile;
+#ifdef PORTABLE
+        FieldMap_BumpRevision();
+#endif
     }
 }
 
@@ -768,6 +799,9 @@ static void LoadSavedMapView(void)
             mapView++;
         }
     }
+#ifdef PORTABLE
+    FieldMap_BumpRevision();
+#endif
     for (j = x; j < x + MAP_OFFSET_W; j++)
     {
         if (y != 0)
@@ -825,6 +859,9 @@ static void MoveMapViewToBackup(enum Connection direction)
             sBackupMapData[x + x0 + width * (y + y0)] = mapView[i + x + MAP_OFFSET_W * (j + y)];
         }
     }
+#ifdef PORTABLE
+    FieldMap_BumpRevision();
+#endif
 
     ClearSavedMapView();
 }

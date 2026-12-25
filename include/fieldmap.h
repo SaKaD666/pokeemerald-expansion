@@ -65,6 +65,8 @@ void MapGridSetMetatileImpassabilityAt(s32 x, s32 y, bool32 impassable);
 bool32 AreCoordsInsideMap(u8 mapGroup, u8 mapNum, s16 x, s16 y);
 bool32 AreCoordsInsidePlayerMap(s16 x, s16 y);
 #ifdef PORTABLE
+u32 FieldMap_GetRevision(void);
+void FieldMap_BumpRevision(void);
 void FieldMap_GetExtendedMetatileAt(s32 x, s32 y,
                                     u16 *outMetatileId, u8 *outLayerType,
                                     const struct MapLayout **outMapLayout);

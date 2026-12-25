@@ -79,20 +79,69 @@ struct ExtDoorOverride
 };
 
 static struct ExtDoorOverride sExtDoorOverrides[EXT_DOOR_OVERRIDE_MAX];
+static u32 sExtDoorOverrideRevision = 1;
+
+struct ExtTilemapCacheKey
+{
+    bool8 valid;
+    const struct MapLayout *mapLayout;
+    const u16 *backupMapPtr;
+    s32 backupMapW;
+    s32 backupMapH;
+    s16 camMetaX;
+    s16 camMetaY;
+    u8 tileOffX;
+    u8 tileOffY;
+    u32 mapRevision;
+    u32 doorRevision;
+    u32 widthTiles;
+    u32 heightTiles;
+    s32 originOffsetMetaX;
+    s32 originOffsetMetaY;
+    u16 *outBg1;
+    u16 *outBg2;
+    u16 *outBg3;
+    u8 *outMetaSlots;
+};
+
+static struct ExtTilemapCacheKey sExtTilemapCacheKey;
+
+void FieldCamera_InvalidateExtendedCache(void)
+{
+    sExtTilemapCacheKey.valid = FALSE;
+}
 
 static void ClearAllExtDoorOverrides(void)
 {
+    bool8 changed = FALSE;
+    u32 i;
+    for (i = 0; i < EXT_DOOR_OVERRIDE_MAX; i++)
+    {
+        if (sExtDoorOverrides[i].active)
+        {
+            sExtDoorOverrides[i].active = FALSE;
+            changed = TRUE;
+        }
+    }
     memset(sExtDoorOverrides, 0, sizeof(sExtDoorOverrides));
+    if (changed)
+        sExtDoorOverrideRevision++;
 }
 
 static void ClearExtDoorOverrideAt(int x, int y)
 {
+    bool8 changed = FALSE;
     u32 i;
     for (i = 0; i < EXT_DOOR_OVERRIDE_MAX; i++)
     {
         if (sExtDoorOverrides[i].active && sExtDoorOverrides[i].x == x && sExtDoorOverrides[i].y == y)
+        {
             sExtDoorOverrides[i].active = FALSE;
+            changed = TRUE;
+        }
     }
+    if (changed)
+        sExtDoorOverrideRevision++;
 }
 
 static void SetExtDoorOverrideAt(int x, int y, const u16 *tiles)
@@ -104,11 +153,18 @@ static void SetExtDoorOverrideAt(int x, int y, const u16 *tiles)
     for (i = 0; i < EXT_DOOR_OVERRIDE_MAX; i++)
     {
         if (sExtDoorOverrides[i].active && sExtDoorOverrides[i].mapLayout != layout)
+        {
             sExtDoorOverrides[i].active = FALSE;
+            sExtDoorOverrideRevision++;
+        }
 
         if (sExtDoorOverrides[i].active && sExtDoorOverrides[i].x == x && sExtDoorOverrides[i].y == y)
         {
-            memcpy(sExtDoorOverrides[i].tiles, tiles, sizeof(sExtDoorOverrides[i].tiles));
+            if (memcmp(sExtDoorOverrides[i].tiles, tiles, sizeof(sExtDoorOverrides[i].tiles)) != 0)
+            {
+                memcpy(sExtDoorOverrides[i].tiles, tiles, sizeof(sExtDoorOverrides[i].tiles));
+                sExtDoorOverrideRevision++;
+            }
             return;
         }
         if (!sExtDoorOverrides[i].active && freeIdx < 0)
@@ -123,6 +179,7 @@ static void SetExtDoorOverrideAt(int x, int y, const u16 *tiles)
     sExtDoorOverrides[freeIdx].y = (s16)y;
     sExtDoorOverrides[freeIdx].mapLayout = layout;
     memcpy(sExtDoorOverrides[freeIdx].tiles, tiles, sizeof(sExtDoorOverrides[freeIdx].tiles));
+    sExtDoorOverrideRevision++;
 }
 
 static const u16 *FindExtDoorOverrideAt(int x, int y, const struct MapLayout *curLayout)
@@ -176,12 +233,17 @@ bool8 FieldCamera_FillExtendedTilemaps(u16 *outBg1, u16 *outBg2, u16 *outBg3,
                                        u32 widthTiles, u32 heightTiles,
                                        s32 originOffsetMetaX, s32 originOffsetMetaY,
                                        u8 *outTileOffX, u8 *outTileOffY,
-                                       FieldExtSecSlotResolver resolveSlot, void *resolverCtx)
+                                       FieldExtSecSlotResolver resolveSlot, void *resolverCtx,
+                                       bool8 *outRebuilt)
 {
     const struct MapLayout *mapLayout;
+    struct ExtTilemapCacheKey key;
     u32 metaW, metaH;
     u32 mx, my;
     int camMetaX, camMetaY;
+
+    if (outRebuilt != NULL)
+        *outRebuilt = FALSE;
 
     if (outBg1 == NULL || outBg2 == NULL || outBg3 == NULL
         || (widthTiles & 1u) != 0 || (heightTiles & 1u) != 0)
@@ -201,6 +263,33 @@ bool8 FieldCamera_FillExtendedTilemaps(u16 *outBg1, u16 *outBg2, u16 *outBg3,
         *outTileOffX = sFieldCameraOffset.xTileOffset;
     if (outTileOffY != NULL)
         *outTileOffY = sFieldCameraOffset.yTileOffset;
+
+    memset(&key, 0, sizeof(key));
+    key.valid             = TRUE;
+    key.mapLayout         = mapLayout;
+    key.backupMapPtr      = gBackupMapLayout.map;
+    key.backupMapW        = gBackupMapLayout.width;
+    key.backupMapH        = gBackupMapLayout.height;
+    key.camMetaX          = (s16)camMetaX;
+    key.camMetaY          = (s16)camMetaY;
+    key.tileOffX          = sFieldCameraOffset.xTileOffset;
+    key.tileOffY          = sFieldCameraOffset.yTileOffset;
+    key.mapRevision       = FieldMap_GetRevision();
+    key.doorRevision      = sExtDoorOverrideRevision;
+    key.widthTiles        = widthTiles;
+    key.heightTiles       = heightTiles;
+    key.originOffsetMetaX = originOffsetMetaX;
+    key.originOffsetMetaY = originOffsetMetaY;
+    key.outBg1            = outBg1;
+    key.outBg2            = outBg2;
+    key.outBg3            = outBg3;
+    key.outMetaSlots      = outMetaSlots;
+
+    if (sExtTilemapCacheKey.valid
+        && memcmp(&sExtTilemapCacheKey, &key, sizeof(key)) == 0)
+    {
+        return TRUE;
+    }
 
     metaW = widthTiles / 2u;
     metaH = heightTiles / 2u;
@@ -347,6 +436,9 @@ bool8 FieldCamera_FillExtendedTilemaps(u16 *outBg1, u16 *outBg2, u16 *outBg3,
         }
     }
 
+    sExtTilemapCacheKey = key;
+    if (outRebuilt != NULL)
+        *outRebuilt = TRUE;
     return TRUE;
 }
 #endif

@@ -31,12 +31,14 @@ void UpdateCameraPanning(void);
 void FieldUpdateBgTilemapScroll(void);
 #ifdef PORTABLE
 typedef u8 (*FieldExtSecSlotResolver)(const struct MapLayout *srcLayout, void *userData);
+void FieldCamera_InvalidateExtendedCache(void);
 bool8 FieldCamera_FillExtendedTilemaps(u16 *outBg1, u16 *outBg2, u16 *outBg3,
                                        u8 *outMetaSlots,
                                        u32 widthTiles, u32 heightTiles,
                                        s32 originOffsetMetaX, s32 originOffsetMetaY,
                                        u8 *outTileOffX, u8 *outTileOffY,
-                                       FieldExtSecSlotResolver resolveSlot, void *resolverCtx);
+                                       FieldExtSecSlotResolver resolveSlot, void *resolverCtx,
+                                       bool8 *outRebuilt);
 #endif
 
 #endif //GUARD_FIELD_CAMERA_H
