@@ -22,7 +22,8 @@ static u32 Unbcd(u8 n)
 static void UpdateRtc(void)
 {
     time_t now = time(NULL);
-    struct tm *tm = localtime(&now);
+    struct tm tmBuf;
+    struct tm *tm = localtime_r(&now, &tmBuf);
     if (tm == NULL)
         return;
 

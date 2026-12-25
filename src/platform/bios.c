@@ -1,6 +1,7 @@
 #ifdef PORTABLE
 #include "global.h"
 #include <stdio.h>
+#include <string.h>
 #ifndef DBGPRINTF
 #define DBGPRINTF(...) fprintf(stderr, __VA_ARGS__)
 #endif
@@ -112,22 +113,26 @@ s32 Div(s32 num, s32 denom)
 
 static uint32_t CPUReadMemory(const void *src)
 {
-    return *(uint32_t *)src;
+    uint32_t val;
+    memcpy(&val, src, sizeof(val));
+    return val;
 }
 
 static void CPUWriteMemory(void *dest, uint32_t val)
 {
-    *(uint32_t *)dest = val;
+    memcpy(dest, &val, sizeof(val));
 }
 
 static uint16_t CPUReadHalfWord(const void *src)
 {
-    return *(uint16_t *)src;
+    uint16_t val;
+    memcpy(&val, src, sizeof(val));
+    return val;
 }
 
 static void CPUWriteHalfWord(void *dest, uint16_t val)
 {
-    *(uint16_t *)dest = val;
+    memcpy(dest, &val, sizeof(val));
 }
 
 static uint8_t CPUReadByte(const void *src)
@@ -142,9 +147,9 @@ static void CPUWriteByte(void *dest, uint8_t val)
 
 void CpuSet(const volatile void *src, volatile void *dst, u32 cnt)
 {
-    if(dst == NULL)
+    if (src == NULL || dst == NULL)
     {
-        puts("Attempted to CpuSet to NULL\n");
+        puts("Attempted to CpuSet with NULL\n");
         return;
     }
     
@@ -207,9 +212,9 @@ void CpuSet(const volatile void *src, volatile void *dst, u32 cnt)
 
 void CpuFastSet(const void *src, void *dst, u32 cnt)
 {
-    if(dst == NULL)
+    if (src == NULL || dst == NULL)
     {
-        puts("Attempted to CpuFastSet to NULL\n");
+        puts("Attempted to CpuFastSet with NULL\n");
         return;
     }
     
