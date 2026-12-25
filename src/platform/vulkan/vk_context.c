@@ -8,6 +8,16 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef VK_PERF_LOG
+#include <errno.h>
+#include <stdarg.h>
+#include <time.h>
+#ifdef TARGET_OS_SWITCH
+#include <sys/stat.h>
+#define VK_PERF_LOG_DIR  "sdmc:/switch/pokeemerald-expansion"
+#define VK_PERF_LOG_PATH VK_PERF_LOG_DIR "/vk_perf.log"
+#endif
+#endif
 
 #define VK_FRAMES_IN_FLIGHT 2
 #define VK_FRAME_MAX_W      512
@@ -20,6 +30,8 @@
 
 struct PresentPushConstants
 {
+    float    frameUvScaleX;
+    float    frameUvScaleY;
     float    frameW;
     float    frameH;
     float    lcdStrength;
@@ -28,11 +40,12 @@ struct PresentPushConstants
     float    saturation;
     float    gamma;
     float    warmth;
-    int32_t  vpOriginX;
-    int32_t  vpOriginY;
     uint32_t intScale;
-    uint32_t invScaleQ18;
+    uint32_t colorGradeActive;
+    uint32_t lcdMx[8];
+    uint32_t lcdMy[2];
 };
+_Static_assert(sizeof(struct PresentPushConstants) == 88, "PresentPushConstants must match std430 layout (88 bytes)");
 
 struct VkContext
 {
@@ -59,9 +72,12 @@ struct VkContext
     VkFence imagesInFlight[VK_MAX_SWAP_IMAGES];
 
     VkRenderPass renderPass;
+    VkRenderPass renderPassNoClear;
     VkDescriptorSetLayout descriptorSetLayout;
     VkPipelineLayout pipelineLayout;
     VkPipeline pipeline;
+    VkPipeline pipelineFastLcd;
+    VkPipeline pipelineFastRaw;
     VkDescriptorPool descriptorPool;
     VkDescriptorSet presentDescSets[VK_FRAMES_IN_FLIGHT][VK_LCD_TILE_COUNT];
 
@@ -81,13 +97,66 @@ struct VkContext
     VkDeviceMemory lcdTileMem[VK_LCD_TILE_COUNT];
     VkImageView lcdTileViews[VK_LCD_TILE_COUNT];
     VkSampler lcdTileSampler;
+    uint32_t lcdMxPacked[VK_LCD_TILE_COUNT][8];
+    uint32_t lcdMyPacked[VK_LCD_TILE_COUNT][2];
 
     u32 lastDrawableW;
     u32 lastDrawableH;
     bool needsRecreate;
+#ifdef VK_PERF_LOG
+    float timestampPeriod;
+    u32 timestampValidBits;
+    VkQueryPool timestampPool;
+    bool tsSubmitted[VK_FRAMES_IN_FLIGHT];
+    u32 lastIntScale;
+    u32 lastLcdOn;
+#endif
 };
 
 static struct VkContext sVk;
+
+#ifdef VK_PERF_LOG
+static void VkPerfLogReset(void)
+{
+#ifdef TARGET_OS_SWITCH
+    if (mkdir("sdmc:/switch", 0777) != 0 && errno != EEXIST)
+        return;
+    if (mkdir(VK_PERF_LOG_DIR, 0777) != 0 && errno != EEXIST)
+        return;
+    FILE *fp = fopen(VK_PERF_LOG_PATH, "w");
+    if (fp != NULL)
+        fclose(fp);
+#endif
+}
+
+static void VkPerfLog(const char *fmt, ...)
+{
+    va_list args;
+    va_start(args, fmt);
+    vfprintf(stderr, fmt, args);
+    va_end(args);
+    fputc('\n', stderr);
+#ifdef TARGET_OS_SWITCH
+    FILE *fp = fopen(VK_PERF_LOG_PATH, "a");
+    if (fp != NULL)
+    {
+        va_start(args, fmt);
+        vfprintf(fp, fmt, args);
+        va_end(args);
+        fputc('\n', fp);
+        fflush(fp);
+        fclose(fp);
+    }
+#endif
+}
+
+static u64 VkPerfNowUs(void)
+{
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (u64)ts.tv_sec * 1000000ULL + (u64)(ts.tv_nsec / 1000L);
+}
+#endif
 static struct LcdShaderParams sLcdParams = { 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 0.0f };
 static enum VideoAspectMode sAspectMode = VIDEO_ASPECT_AUTO;
 static bool sLcdFilterEnabled = true;
@@ -162,7 +231,7 @@ static double SmoothStep(double e0, double e1, double x)
     return t * t * (3.0 - 2.0 * t);
 }
 
-static void BuildLcdTile2D(int scale, float *tile)
+static void BuildLcdTile2D(int scale, u8 *tile, uint32_t outMx[8], uint32_t outMy[2])
 {
     if (scale < VK_LCD_MIN_SCALE)
         scale = VK_LCD_MIN_SCALE;
@@ -222,15 +291,34 @@ static void BuildLcdTile2D(int scale, float *tile)
         my[r] = sqrt(fmax(gy, 0.0));
     }
 
+    if (outMx != NULL && outMy != NULL && scale <= 8)
+    {
+        memset(outMx, 0, 8 * sizeof(uint32_t));
+        memset(outMy, 0, 2 * sizeof(uint32_t));
+        for (int r = 0; r < scale; r++)
+        {
+            u32 r8 = (u32)(ClampDouble(mx[r][0] * 0.5, 0.0, 1.0) * 255.0 + 0.5);
+            u32 g8 = (u32)(ClampDouble(mx[r][1] * 0.5, 0.0, 1.0) * 255.0 + 0.5);
+            u32 b8 = (u32)(ClampDouble(mx[r][2] * 0.5, 0.0, 1.0) * 255.0 + 0.5);
+            outMx[r] = r8 | (g8 << 8) | (b8 << 16) | (255u << 24);
+
+            u32 my8 = (u32)(ClampDouble(my[r], 0.0, 1.0) * 255.0 + 0.5);
+            outMy[r >> 2] |= (my8 << ((r & 3) * 8));
+        }
+    }
+
     for (int y = 0; y < scale; y++)
     {
         for (int x = 0; x < scale; x++)
         {
             int idx = (y * scale + x) * 4;
-            tile[idx + 0] = (float)(mx[x][0] * my[y]);
-            tile[idx + 1] = (float)(mx[x][1] * my[y]);
-            tile[idx + 2] = (float)(mx[x][2] * my[y]);
-            tile[idx + 3] = 1.0f;
+            double r = mx[x][0] * my[y];
+            double g = mx[x][1] * my[y];
+            double b = mx[x][2] * my[y];
+            tile[idx + 0] = (u8)(ClampDouble(r * 0.5, 0.0, 1.0) * 255.0 + 0.5);
+            tile[idx + 1] = (u8)(ClampDouble(g * 0.5, 0.0, 1.0) * 255.0 + 0.5);
+            tile[idx + 2] = (u8)(ClampDouble(b * 0.5, 0.0, 1.0) * 255.0 + 0.5);
+            tile[idx + 3] = 255u;
         }
     }
 }
@@ -540,6 +628,14 @@ static bool CreateRenderPass(void)
         fprintf(stderr, "vk: vkCreateRenderPass failed (%d)\n", (int)res);
         return false;
     }
+
+    colorAttachment.loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+    res = vkCreateRenderPass(sVk.device, &rpInfo, NULL, &sVk.renderPassNoClear);
+    if (res != VK_SUCCESS)
+    {
+        fprintf(stderr, "vk: vkCreateRenderPass(noClear) failed (%d)\n", (int)res);
+        return false;
+    }
     return true;
 }
 
@@ -610,6 +706,14 @@ static bool CreateSwapchain(bool createRenderPass)
         extent.width = ClampU32(drawW, caps.minImageExtent.width, caps.maxImageExtent.width);
         extent.height = ClampU32(drawH, caps.minImageExtent.height, caps.maxImageExtent.height);
     }
+
+#ifdef VK_PERF_LOG
+    VkPerfLog("[vk_init] swap=%ux%u draw=%ux%u caps.cur=%ux%u min=%ux%u max=%ux%u",
+              extent.width, extent.height, drawW, drawH,
+              caps.currentExtent.width, caps.currentExtent.height,
+              caps.minImageExtent.width, caps.minImageExtent.height,
+              caps.maxImageExtent.width, caps.maxImageExtent.height);
+#endif
 
     if (extent.width == 0 || extent.height == 0)
     {
@@ -862,14 +966,14 @@ static bool CreateLcdTiles(void)
     for (u32 i = 0; i < VK_LCD_TILE_COUNT; i++)
     {
         int scale = VK_LCD_MIN_SCALE + (int)i;
-        size_t byteSize = (size_t)(scale * scale * 4) * sizeof(float);
-        float tileData[VK_LCD_MAX_SCALE * VK_LCD_MAX_SCALE * 4];
-        BuildLcdTile2D(scale, tileData);
+        size_t byteSize = (size_t)(scale * scale * 4);
+        u8 tileData[VK_LCD_MAX_SCALE * VK_LCD_MAX_SCALE * 4];
+        BuildLcdTile2D(scale, tileData, sVk.lcdMxPacked[i], sVk.lcdMyPacked[i]);
 
         VkImageCreateInfo imgInfo = {
             .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
             .imageType = VK_IMAGE_TYPE_2D,
-            .format = VK_FORMAT_R32G32B32A32_SFLOAT,
+            .format = VK_FORMAT_R8G8B8A8_UNORM,
             .extent = { (u32)scale, (u32)scale, 1 },
             .mipLevels = 1,
             .arrayLayers = 1,
@@ -907,7 +1011,7 @@ static bool CreateLcdTiles(void)
             .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
             .image = sVk.lcdTileImages[i],
             .viewType = VK_IMAGE_VIEW_TYPE_2D,
-            .format = VK_FORMAT_R32G32B32A32_SFLOAT,
+            .format = VK_FORMAT_R8G8B8A8_UNORM,
             .subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 },
         };
         res = vkCreateImageView(sVk.device, &viewInfo, NULL, &sVk.lcdTileViews[i]);
@@ -1164,7 +1268,7 @@ static bool CreatePipeline(void)
     }
 
     VkPushConstantRange pcRange = {
-        .stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT,
+        .stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
         .offset = 0,
         .size = sizeof(struct PresentPushConstants),
     };
@@ -1256,7 +1360,35 @@ static bool CreatePipeline(void)
         .subpass = 0,
     };
 
-    res = vkCreateGraphicsPipelines(sVk.device, VK_NULL_HANDLE, 1, &gpInfo, NULL, &sVk.pipeline);
+    uint32_t modeVals[3] = { 0u, 1u, 2u };
+    VkSpecializationMapEntry specEntry = {
+        .constantID = 0,
+        .offset = 0,
+        .size = sizeof(uint32_t),
+    };
+    VkSpecializationInfo specInfos[3];
+    VkPipelineShaderStageCreateInfo stageSets[3][2];
+    VkGraphicsPipelineCreateInfo gpInfos[3];
+    for (u32 i = 0; i < 3; i++)
+    {
+        specInfos[i] = (VkSpecializationInfo){
+            .mapEntryCount = 1,
+            .pMapEntries = &specEntry,
+            .dataSize = sizeof(uint32_t),
+            .pData = &modeVals[i],
+        };
+        stageSets[i][0] = stages[0];
+        stageSets[i][1] = stages[1];
+        stageSets[i][1].pSpecializationInfo = &specInfos[i];
+        gpInfos[i] = gpInfo;
+        gpInfos[i].pStages = stageSets[i];
+    }
+
+    VkPipeline pipelinesOut[3] = { VK_NULL_HANDLE, VK_NULL_HANDLE, VK_NULL_HANDLE };
+    res = vkCreateGraphicsPipelines(sVk.device, VK_NULL_HANDLE, 3, gpInfos, NULL, pipelinesOut);
+    sVk.pipeline        = pipelinesOut[0];
+    sVk.pipelineFastLcd = pipelinesOut[1];
+    sVk.pipelineFastRaw = pipelinesOut[2];
     vkDestroyShaderModule(sVk.device, vertMod, NULL);
     vkDestroyShaderModule(sVk.device, fragMod, NULL);
     if (res != VK_SUCCESS)
@@ -1463,6 +1595,60 @@ bool Video_Init(void)
     if (!VkPpu_Init(sVk.physicalDevice, sVk.device, sVk.frameImageView))
         goto fail;
 
+#ifdef VK_PERF_LOG
+    {
+        VkPerfLogReset();
+        VkPhysicalDeviceProperties props;
+        vkGetPhysicalDeviceProperties(sVk.physicalDevice, &props);
+        sVk.timestampPeriod = props.limits.timestampPeriod;
+
+        u32 qCount = 0;
+        vkGetPhysicalDeviceQueueFamilyProperties(sVk.physicalDevice, &qCount, NULL);
+        if (qCount > 0)
+        {
+            VkQueueFamilyProperties *qProps = (VkQueueFamilyProperties *)malloc(qCount * sizeof(*qProps));
+            if (qProps != NULL)
+            {
+                vkGetPhysicalDeviceQueueFamilyProperties(sVk.physicalDevice, &qCount, qProps);
+                if (sVk.graphicsQueueFamily < qCount)
+                    sVk.timestampValidBits = qProps[sVk.graphicsQueueFamily].timestampValidBits;
+                free(qProps);
+            }
+        }
+
+        VkPerfLog("[vk_init] device='%s' tsPeriod=%.3f tsValidBits=%u",
+                  props.deviceName, sVk.timestampPeriod, sVk.timestampValidBits);
+
+        VkPhysicalDeviceMemoryProperties memProps;
+        vkGetPhysicalDeviceMemoryProperties(sVk.physicalDevice, &memProps);
+        for (u32 i = 0; i < memProps.memoryTypeCount; i++)
+        {
+            VkPerfLog("[vk_mem] type[%u] heap=%u flags=0x%x",
+                      i, memProps.memoryTypes[i].heapIndex,
+                      (unsigned)memProps.memoryTypes[i].propertyFlags);
+        }
+
+        u32 vramMemIdx = 0, vramMemFlags = 0;
+        VkPpu_GetPerfMemInfo(&vramMemIdx, &vramMemFlags);
+        VkPerfLog("[vk_mem] ssbo_vram chosen type[%u] flags=0x%x", vramMemIdx, vramMemFlags);
+
+        if (sVk.timestampValidBits > 0 && sVk.timestampPeriod > 0.0f)
+        {
+            VkQueryPoolCreateInfo qpInfo = {
+                .sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO,
+                .queryType = VK_QUERY_TYPE_TIMESTAMP,
+                .queryCount = VK_FRAMES_IN_FLIGHT * 3,
+            };
+            VkResult qRes = vkCreateQueryPool(sVk.device, &qpInfo, NULL, &sVk.timestampPool);
+            if (qRes != VK_SUCCESS)
+            {
+                VkPerfLog("[vk_init] vkCreateQueryPool failed (%d)", (int)qRes);
+                sVk.timestampPool = VK_NULL_HANDLE;
+            }
+        }
+    }
+#endif
+
     sVk.initialized = true;
     return true;
 
@@ -1493,20 +1679,25 @@ static void ResetDeadFence(u32 f)
 
 static void RecordPresentPass(VkCommandBuffer cmd, u32 frameIdx, u32 imageIndex, u32 width, u32 height)
 {
-    VkClearValue clearColor = { .color = { .float32 = { 0.0f, 0.0f, 0.0f, 1.0f } } };
-    VkRenderPassBeginInfo rpBegin = {
-        .sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO,
-        .renderPass = sVk.renderPass,
-        .framebuffer = sVk.framebuffers[imageIndex],
-        .renderArea = { { 0, 0 }, sVk.swapchainExtent },
-        .clearValueCount = 1,
-        .pClearValues = &clearColor,
-    };
-    vkCmdBeginRenderPass(cmd, &rpBegin, VK_SUBPASS_CONTENTS_INLINE);
-
     VkViewport viewport;
     VkRect2D scissor;
     uint32_t intScale = ComputeAspectViewport(sVk.swapchainExtent, width, height, &viewport, &scissor);
+    bool fullCover = (uint32_t)viewport.x == 0u
+                  && (uint32_t)viewport.y == 0u
+                  && (uint32_t)viewport.width == sVk.swapchainExtent.width
+                  && (uint32_t)viewport.height == sVk.swapchainExtent.height;
+
+    VkClearValue clearColor = { .color = { .float32 = { 0.0f, 0.0f, 0.0f, 1.0f } } };
+    VkRenderPassBeginInfo rpBegin = {
+        .sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO,
+        .renderPass = fullCover ? sVk.renderPassNoClear : sVk.renderPass,
+        .framebuffer = sVk.framebuffers[imageIndex],
+        .renderArea = { { 0, 0 }, sVk.swapchainExtent },
+        .clearValueCount = fullCover ? 0u : 1u,
+        .pClearValues = fullCover ? NULL : &clearColor,
+    };
+    vkCmdBeginRenderPass(cmd, &rpBegin, VK_SUBPASS_CONTENTS_INLINE);
+
     vkCmdSetViewport(cmd, 0, 1, &viewport);
     vkCmdSetScissor(cmd, 0, 1, &scissor);
 
@@ -1518,11 +1709,28 @@ static void RecordPresentPass(VkCommandBuffer cmd, u32 frameIdx, u32 imageIndex,
         lcdStrength = sLcdParams.lcdStrength;
     }
 
+    uint32_t colorGradeActive = (sLcdParams.gamma != 1.0f
+                              || sLcdParams.contrast != 1.0f
+                              || sLcdParams.brightness != 1.0f
+                              || sLcdParams.saturation != 1.0f
+                              || sLcdParams.warmth != 0.0f) ? 1u : 0u;
+
+    VkPipeline presentPipe = sVk.pipeline;
+    if (colorGradeActive == 0u)
+    {
+        if (sLcdFilterEnabled && intScale >= VK_LCD_MIN_SCALE && intScale <= VK_LCD_MAX_SCALE && lcdStrength == 1.0f)
+            presentPipe = sVk.pipelineFastLcd;
+        else if (lcdStrength == 0.0f)
+            presentPipe = sVk.pipelineFastRaw;
+    }
+
     VkDescriptorSet descSet = sVk.presentDescSets[frameIdx][descIdx];
-    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, sVk.pipeline);
+    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, presentPipe);
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, sVk.pipelineLayout, 0, 1, &descSet, 0, NULL);
 
     struct PresentPushConstants pc = {
+        .frameUvScaleX = (float)width / (float)VK_FRAME_MAX_W,
+        .frameUvScaleY = (float)height / (float)VK_FRAME_MAX_H,
         .frameW = (float)width,
         .frameH = (float)height,
         .lcdStrength = lcdStrength,
@@ -1531,12 +1739,21 @@ static void RecordPresentPass(VkCommandBuffer cmd, u32 frameIdx, u32 imageIndex,
         .saturation = sLcdParams.saturation,
         .gamma = sLcdParams.gamma,
         .warmth = sLcdParams.warmth,
-        .vpOriginX = (int32_t)viewport.x,
-        .vpOriginY = (int32_t)viewport.y,
         .intScale = intScale,
-        .invScaleQ18 = (intScale > 0u) ? ((262144u + intScale - 1u) / intScale) : 0u,
+        .colorGradeActive = colorGradeActive,
     };
-    vkCmdPushConstants(cmd, sVk.pipelineLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(pc), &pc);
+    if (lcdStrength > 0.0f && intScale >= VK_LCD_MIN_SCALE && intScale <= 8u)
+    {
+        memcpy(pc.lcdMx, sVk.lcdMxPacked[descIdx], sizeof(pc.lcdMx));
+        memcpy(pc.lcdMy, sVk.lcdMyPacked[descIdx], sizeof(pc.lcdMy));
+    }
+#ifdef VK_PERF_LOG
+    sVk.lastIntScale = intScale;
+    sVk.lastLcdOn = (lcdStrength > 0.0f) ? 1u : 0u;
+#endif
+    vkCmdPushConstants(cmd, sVk.pipelineLayout,
+                       VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
+                       0, sizeof(pc), &pc);
     vkCmdDraw(cmd, 3, 1, 0, 0);
 
     vkCmdEndRenderPass(cmd);
@@ -1578,6 +1795,36 @@ void Video_PresentPpuFrame(void)
 
     u32 f = sVk.currentFrame;
     vkWaitForFences(sVk.device, 1, &sVk.inFlight[f], VK_TRUE, UINT64_MAX);
+
+#ifdef VK_PERF_LOG
+    static u32 sPerfFrames = 0;
+    static double sSumComp = 0.0, sSumPres = 0.0, sSumTot = 0.0, sSumCpu = 0.0;
+    static double sMaxComp = 0.0, sMaxPres = 0.0, sMaxTot = 0.0;
+    if (sVk.timestampPool != VK_NULL_HANDLE && sVk.tsSubmitted[f])
+    {
+        uint64_t ts[3] = { 0, 0, 0 };
+        VkResult qRes = vkGetQueryPoolResults(
+            sVk.device, sVk.timestampPool, f * 3, 3,
+            sizeof(ts), ts, sizeof(uint64_t), VK_QUERY_RESULT_64_BIT);
+        if (qRes == VK_SUCCESS)
+        {
+            double scaleNsToUs = (double)sVk.timestampPeriod / 1000.0;
+            double cUs = (ts[1] >= ts[0]) ? (double)(ts[1] - ts[0]) * scaleNsToUs : 0.0;
+            double pUs = (ts[2] >= ts[1]) ? (double)(ts[2] - ts[1]) * scaleNsToUs : 0.0;
+            double tUs = (ts[2] >= ts[0]) ? (double)(ts[2] - ts[0]) * scaleNsToUs : 0.0;
+            sSumComp += cUs;
+            sSumPres += pUs;
+            sSumTot  += tUs;
+            if (cUs > sMaxComp) sMaxComp = cUs;
+            if (pUs > sMaxPres) sMaxPres = pUs;
+            if (tUs > sMaxTot)  sMaxTot  = tUs;
+        }
+        else if (qRes != VK_NOT_READY)
+        {
+            VkPerfLog("[perf] vkGetQueryPoolResults failed (%d)", (int)qRes);
+        }
+    }
+#endif
 
     u32 imageIndex = 0;
     VkResult res = vkAcquireNextImageKHR(sVk.device, sVk.swapchain, UINT64_MAX,
@@ -1623,7 +1870,20 @@ void Video_PresentPpuFrame(void)
         VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
         0, 0, NULL, 0, NULL, 1, &toCompute);
 
+#ifdef VK_PERF_LOG
+    if (sVk.timestampPool != VK_NULL_HANDLE)
+    {
+        vkCmdResetQueryPool(cmd, sVk.timestampPool, f * 3, 3);
+        vkCmdWriteTimestamp(cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, sVk.timestampPool, f * 3 + 0);
+    }
+    u64 cpuUploadStartUs = VkPerfNowUs();
+#endif
     VkPpu_UploadAndRecord(cmd, f, &ppuVp);
+#ifdef VK_PERF_LOG
+    sSumCpu += (double)(VkPerfNowUs() - cpuUploadStartUs);
+    if (sVk.timestampPool != VK_NULL_HANDLE)
+        vkCmdWriteTimestamp(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, sVk.timestampPool, f * 3 + 1);
+#endif
 
     VkImageMemoryBarrier toSample = {
         .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER,
@@ -1643,6 +1903,30 @@ void Video_PresentPpuFrame(void)
     sVk.frameImageInReadOnly[f] = true;
 
     RecordPresentPass(cmd, f, imageIndex, ppuVp.outW, ppuVp.outH);
+#ifdef VK_PERF_LOG
+    if (sVk.timestampPool != VK_NULL_HANDLE)
+    {
+        vkCmdWriteTimestamp(cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, sVk.timestampPool, f * 3 + 2);
+        sVk.tsSubmitted[f] = true;
+    }
+    sPerfFrames++;
+    if (sPerfFrames >= 60u)
+    {
+        VkPerfLog("[perf] swap=%ux%u ppu=%ux%u scale=%u lcd=%u scan=%u fast=%u nbl=%u ext=0x%x extSec=%u | GPU(us) compute=%.0f(%.0f) present=%.0f(%.0f) total=%.0f(%.0f) | cpuUpload=%.0f",
+                  sVk.swapchainExtent.width, sVk.swapchainExtent.height,
+                  ppuVp.outW, ppuVp.outH,
+                  sVk.lastIntScale, sVk.lastLcdOn,
+                  ppuVp.scanlineCount, VkPpu_GetLastFastPath(), VkPpu_GetLastNoBlend(), ppuVp.extendedMask,
+                  (ppuVp.flags & VK_PPU_FLAG_HAS_EXT_SEC) ? 1u : 0u,
+                  sSumComp / 60.0, sMaxComp,
+                  sSumPres / 60.0, sMaxPres,
+                  sSumTot / 60.0, sMaxTot,
+                  sSumCpu / 60.0);
+        sPerfFrames = 0;
+        sSumComp = sSumPres = sSumTot = sSumCpu = 0.0;
+        sMaxComp = sMaxPres = sMaxTot = 0.0;
+    }
+#endif
     vkEndCommandBuffer(cmd);
 
     sVk.imagesInFlight[imageIndex] = sVk.inFlight[f];
@@ -1718,6 +2002,13 @@ void Video_Shutdown(void)
 
         if (sVk.commandPool != VK_NULL_HANDLE)
             vkDestroyCommandPool(sVk.device, sVk.commandPool, NULL);
+#ifdef VK_PERF_LOG
+        if (sVk.timestampPool != VK_NULL_HANDLE)
+        {
+            vkDestroyQueryPool(sVk.device, sVk.timestampPool, NULL);
+            sVk.timestampPool = VK_NULL_HANDLE;
+        }
+#endif
         if (sVk.frameSampler != VK_NULL_HANDLE)
             vkDestroySampler(sVk.device, sVk.frameSampler, NULL);
         for (u32 i = 0; i < VK_FRAMES_IN_FLIGHT; i++)
@@ -1733,10 +2024,16 @@ void Video_Shutdown(void)
             vkDestroyDescriptorPool(sVk.device, sVk.descriptorPool, NULL);
         if (sVk.descriptorSetLayout != VK_NULL_HANDLE)
             vkDestroyDescriptorSetLayout(sVk.device, sVk.descriptorSetLayout, NULL);
+        if (sVk.pipelineFastRaw != VK_NULL_HANDLE)
+            vkDestroyPipeline(sVk.device, sVk.pipelineFastRaw, NULL);
+        if (sVk.pipelineFastLcd != VK_NULL_HANDLE)
+            vkDestroyPipeline(sVk.device, sVk.pipelineFastLcd, NULL);
         if (sVk.pipeline != VK_NULL_HANDLE)
             vkDestroyPipeline(sVk.device, sVk.pipeline, NULL);
         if (sVk.pipelineLayout != VK_NULL_HANDLE)
             vkDestroyPipelineLayout(sVk.device, sVk.pipelineLayout, NULL);
+        if (sVk.renderPassNoClear != VK_NULL_HANDLE)
+            vkDestroyRenderPass(sVk.device, sVk.renderPassNoClear, NULL);
         if (sVk.renderPass != VK_NULL_HANDLE)
             vkDestroyRenderPass(sVk.device, sVk.renderPass, NULL);
 

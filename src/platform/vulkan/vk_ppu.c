@@ -35,6 +35,8 @@ struct VkPpuState
     VkDescriptorSetLayout descLayout;
     VkPipelineLayout      pipelineLayout;
     VkPipeline            pipeline;
+    VkPipeline            pipelineFast;
+    VkPipeline            pipelineFastNoBlend;
     VkDescriptorPool      descPool;
     VkDescriptorSet       descSets[VK_PPU_FRAMES_IN_FLIGHT];
     struct VkPpuMappedBuf vramBuf[VK_PPU_FRAMES_IN_FLIGHT];
@@ -56,6 +58,13 @@ struct VkPpuExtSecSlot
 };
 
 static struct VkPpuState        sPpu;
+#ifdef VK_PERF_LOG
+static uint32_t sPerfVramMemIdx = 0;
+static uint32_t sPerfVramMemFlags = 0;
+static bool     sPerfVramMemCaptured = false;
+static uint32_t sPerfLastFastPath = 0;
+static uint32_t sPerfLastNoBlend = 0;
+#endif
 static struct PpuScanlineState  sScanlineSnapshot[VK_PPU_GBA_HEIGHT];
 static uint16_t                 sExtTilemapSnapshot[VK_PPU_EXT_MAP_LAYERS * VK_PPU_EXT_MAP_W * VK_PPU_EXT_MAP_H];
 static struct VkPpuExtSecSlot   sExtSecCache[VK_PPU_EXT_SEC_MAX_SLOTS];
@@ -306,6 +315,16 @@ static bool CreateMappedStorageBuffer(VkPhysicalDevice physicalDevice, VkDevice 
     if (!FindMemoryType(physicalDevice, req.memoryTypeBits, fastFlags, &memIdx)
         && !FindMemoryType(physicalDevice, req.memoryTypeBits, hostFlags, &memIdx))
         return false;
+#ifdef VK_PERF_LOG
+    if (!sPerfVramMemCaptured)
+    {
+        VkPhysicalDeviceMemoryProperties mp;
+        vkGetPhysicalDeviceMemoryProperties(physicalDevice, &mp);
+        sPerfVramMemIdx = memIdx;
+        sPerfVramMemFlags = (memIdx < mp.memoryTypeCount) ? (uint32_t)mp.memoryTypes[memIdx].propertyFlags : 0u;
+        sPerfVramMemCaptured = true;
+    }
+#endif
 
     VkMemoryAllocateInfo allocInfo = {
         .sType           = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
@@ -427,17 +446,63 @@ bool VkPpu_Init(VkPhysicalDevice physicalDevice, VkDevice device,
         return false;
     }
 
-    VkComputePipelineCreateInfo pipeInfo = {
-        .sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO,
-        .stage = {
-            .sType  = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
-            .stage  = VK_SHADER_STAGE_COMPUTE_BIT,
-            .module = shaderModule,
-            .pName  = "main",
-        },
-        .layout = sPpu.pipelineLayout,
+    uint32_t specFast[2]        = { 1u, 0u };
+    uint32_t specFastNoBlend[2] = { 1u, 1u };
+    VkSpecializationMapEntry specEntries[2] = {
+        { .constantID = 0, .offset = 0,                .size = sizeof(uint32_t) },
+        { .constantID = 1, .offset = sizeof(uint32_t), .size = sizeof(uint32_t) },
     };
-    VkResult pipeRes = vkCreateComputePipelines(device, VK_NULL_HANDLE, 1, &pipeInfo, NULL, &sPpu.pipeline);
+    VkSpecializationInfo specInfoFast = {
+        .mapEntryCount = 2,
+        .pMapEntries   = specEntries,
+        .dataSize      = sizeof(specFast),
+        .pData         = specFast,
+    };
+    VkSpecializationInfo specInfoFastNoBlend = {
+        .mapEntryCount = 2,
+        .pMapEntries   = specEntries,
+        .dataSize      = sizeof(specFastNoBlend),
+        .pData         = specFastNoBlend,
+    };
+    VkComputePipelineCreateInfo pipeInfos[3] = {
+        {
+            .sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO,
+            .stage = {
+                .sType  = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
+                .stage  = VK_SHADER_STAGE_COMPUTE_BIT,
+                .module = shaderModule,
+                .pName  = "main",
+            },
+            .layout = sPpu.pipelineLayout,
+        },
+        {
+            .sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO,
+            .stage = {
+                .sType               = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
+                .stage               = VK_SHADER_STAGE_COMPUTE_BIT,
+                .module              = shaderModule,
+                .pName               = "main",
+                .pSpecializationInfo = &specInfoFast,
+            },
+            .layout = sPpu.pipelineLayout,
+        },
+        {
+            .sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO,
+            .stage = {
+                .sType               = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
+                .stage               = VK_SHADER_STAGE_COMPUTE_BIT,
+                .module              = shaderModule,
+                .pName               = "main",
+                .pSpecializationInfo = &specInfoFastNoBlend,
+            },
+            .layout = sPpu.pipelineLayout,
+        },
+    };
+    VkPipeline pipelinesOut[3] = { VK_NULL_HANDLE, VK_NULL_HANDLE, VK_NULL_HANDLE };
+    VkResult pipeRes = vkCreateComputePipelines(device, VK_NULL_HANDLE, 3, pipeInfos, NULL, pipelinesOut);
+    sPpu.pipeline            = pipelinesOut[0];
+    sPpu.pipelineFast        = pipelinesOut[1];
+    sPpu.pipelineFastNoBlend = pipelinesOut[2];
     vkDestroyShaderModule(device, shaderModule, NULL);
     if (pipeRes != VK_SUCCESS)
     {
@@ -528,6 +593,10 @@ void VkPpu_Shutdown(VkDevice device)
         }
         if (sPpu.descPool != VK_NULL_HANDLE)
             vkDestroyDescriptorPool(device, sPpu.descPool, NULL);
+        if (sPpu.pipelineFastNoBlend != VK_NULL_HANDLE)
+            vkDestroyPipeline(device, sPpu.pipelineFastNoBlend, NULL);
+        if (sPpu.pipelineFast != VK_NULL_HANDLE)
+            vkDestroyPipeline(device, sPpu.pipelineFast, NULL);
         if (sPpu.pipeline != VK_NULL_HANDLE)
             vkDestroyPipeline(device, sPpu.pipeline, NULL);
         if (sPpu.pipelineLayout != VK_NULL_HANDLE)
@@ -601,7 +670,12 @@ void VkPpu_CaptureFrame(struct PpuViewport *outViewport,
     int32_t  bg3RefX  = SignExtend28(lastBg3X);
     int32_t  bg3RefY  = SignExtend28(lastBg3Y);
 
-    bool fastPath = ((REG_DISPSTAT & (DISPSTAT_HBLANK_INTR | DISPSTAT_VCOUNT_INTR)) == 0u)
+    extern const IntrFunc gIntrTableTemplate[];
+    bool vcountSafe = ((REG_DISPSTAT & DISPSTAT_VCOUNT_INTR) == 0u)
+                   || (gIntrTable[0] == NULL)
+                   || (gIntrTable[0] == gIntrTableTemplate[0] && gMain.vcountCallback == NULL);
+    bool fastPath = ((REG_DISPSTAT & DISPSTAT_HBLANK_INTR) == 0u)
+                 && vcountSafe
                  && !Dma_HasActiveHBlank()
                  && ((REG_DISPCNT & 7u) == 0u);
     uint32_t capturedScanlines;
@@ -610,6 +684,12 @@ void VkPpu_CaptureFrame(struct PpuViewport *outViewport,
     {
         REG_VCOUNT = 0;
         CaptureScanlineState(&sScanlineSnapshot[0], bg2RefX, bg2RefY, bg3RefX, bg3RefY);
+        if ((REG_DISPSTAT & DISPSTAT_VCOUNT_INTR) && gIntrTable[0] != NULL)
+        {
+            REG_VCOUNT = (u16)((REG_DISPSTAT >> 8) & 0xFFu);
+            REG_DISPSTAT |= INTR_FLAG_VCOUNT;
+            gIntrTable[0]();
+        }
         REG_VCOUNT = VK_PPU_GBA_HEIGHT - 1;
         REG_DISPSTAT &= (u16)~(INTR_FLAG_HBLANK | INTR_FLAG_VCOUNT);
         capturedScanlines = 1u;
@@ -812,12 +892,60 @@ void VkPpu_UploadAndRecord(VkCommandBuffer cmd, uint32_t frameIdx,
         }
     }
 
-    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, sPpu.pipeline);
+    const struct PpuScanlineState *s0 = &sScanlineSnapshot[0];
+    bool useFast = (scanlineCount == 1u)
+                && ((viewport->flags & VK_PPU_FLAG_HAS_EXT_SEC) == 0u)
+                && ((s0->dispcnt & 7u) == 0u)
+                && ((s0->dispcnt & (1u << 15)) == 0u)
+                && (s0->mosaic == 0u);
+    bool useNoBlend = false;
+    if (useFast
+        && ((s0->dispcnt & 0xE000u) == 0u)
+        && (((s0->bldcnt >> 6) & 3u) == 0u))
+    {
+        useNoBlend = true;
+        const uint16_t *oamU16 = (const uint16_t *)(uintptr_t)OAM;
+        for (uint32_t i = 0u; i < 128u; i++)
+        {
+            uint16_t a0 = oamU16[i * 4u];
+            if (((a0 >> 10) & 3u) == 1u && ((a0 & (1u << 8)) != 0u || (a0 & (1u << 9)) == 0u))
+            {
+                useNoBlend = false;
+                break;
+            }
+        }
+    }
+#ifdef VK_PERF_LOG
+    sPerfLastFastPath = useFast ? 1u : 0u;
+    sPerfLastNoBlend  = useNoBlend ? 1u : 0u;
+#endif
+    VkPipeline computePipe = useFast ? (useNoBlend ? sPpu.pipelineFastNoBlend : sPpu.pipelineFast) : sPpu.pipeline;
+    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, computePipe);
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, sPpu.pipelineLayout,
                             0, 1, &sPpu.descSets[slot], 0, NULL);
     vkCmdPushConstants(cmd, sPpu.pipelineLayout, VK_SHADER_STAGE_COMPUTE_BIT,
                        0, sizeof(*viewport), viewport);
     vkCmdDispatch(cmd, (viewport->outW + 31u) / 32u, (viewport->outH + 7u) / 8u, 1u);
 }
+
+#ifdef VK_PERF_LOG
+void VkPpu_GetPerfMemInfo(uint32_t *outMemIdx, uint32_t *outMemFlags)
+{
+    if (outMemIdx != NULL)
+        *outMemIdx = sPerfVramMemIdx;
+    if (outMemFlags != NULL)
+        *outMemFlags = sPerfVramMemFlags;
+}
+
+uint32_t VkPpu_GetLastFastPath(void)
+{
+    return sPerfLastFastPath;
+}
+
+uint32_t VkPpu_GetLastNoBlend(void)
+{
+    return sPerfLastNoBlend;
+}
+#endif
 
 #endif // VIDEO_BACKEND_VULKAN

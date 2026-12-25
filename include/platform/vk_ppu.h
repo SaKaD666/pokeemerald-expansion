@@ -102,6 +102,11 @@ void VkPpu_CaptureFrame(struct PpuViewport *outViewport,
                         bool allowExtended);
 void VkPpu_UploadAndRecord(VkCommandBuffer cmd, uint32_t frameIdx,
                            const struct PpuViewport *viewport);
+#ifdef VK_PERF_LOG
+void VkPpu_GetPerfMemInfo(uint32_t *outMemIdx, uint32_t *outMemFlags);
+uint32_t VkPpu_GetLastFastPath(void);
+uint32_t VkPpu_GetLastNoBlend(void);
+#endif
 
 #endif // VIDEO_BACKEND_VULKAN
 

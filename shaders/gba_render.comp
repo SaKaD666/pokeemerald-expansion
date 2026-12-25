@@ -2,6 +2,9 @@
 
 layout(local_size_x = 32, local_size_y = 8) in;
 
+layout(constant_id = 0) const uint kFastPath = 0u;
+layout(constant_id = 1) const uint kNoWinNoBlend = 0u;
+
 struct ScanlineState
 {
     uint dispcnt;
@@ -76,6 +79,16 @@ const int  EXT_ORIGIN_PIX_Y = 96;  // 6 * 16
 shared uint  sPltt[256];
 shared uint  sOam[256];
 shared uint  sOamExt[256];
+shared ScanlineState sScan0;
+shared uint  sBgCount;
+shared uint  sBgId[4];
+shared uint  sBgPrio[4];
+shared uint  sBgCnt[4];
+shared uint  sBgIsExt[4];
+shared int   sBgOffX[4];
+shared int   sBgOffY[4];
+
+#define SCAN_F(sy, field) ((kFastPath != 0u) ? sScan0.field : scanlines[sy].field)
 
 int ModPos320(int v)
 {
@@ -229,6 +242,87 @@ uint ReadExtSecPalU16(uint slotIdx, uint colorIdx)
     return ((u16Idx & 1u) != 0u) ? (word >> 16) : (word & 0xFFFFu);
 }
 
+bool SampleBgTextFast(int bg, int x, int y, uint cnt, bool isExt, int offX, int offY, out uint outColor)
+{
+    uint charBase = ((cnt >> 2) & 3u) * 0x4000u;
+
+    if (isExt)
+    {
+        int mapX = x + offX;
+        int mapY = y + offY;
+        if (mapX < 0 || mapX >= int(EXT_MAP_W * 8u) || mapY < 0 || mapY >= int(EXT_MAP_H * 8u))
+            return false;
+
+        uint entry   = ReadExtTilemapU16(bg, uint(mapX) >> 3, uint(mapY) >> 3);
+        uint tileNum = entry & 0x3FFu;
+        bool hFlip   = (entry & (1u << 10)) != 0u;
+        bool vFlip   = (entry & (1u << 11)) != 0u;
+        uint tx      = hFlip ? (7u - (uint(mapX) & 7u)) : (uint(mapX) & 7u);
+        uint ty      = vFlip ? (7u - (uint(mapY) & 7u)) : (uint(mapY) & 7u);
+
+        uint addr = charBase + tileNum * 32u + ty * 4u + (tx >> 1);
+        if (addr >= 0x10000u)
+            return false;
+        uint byteVal = ReadVramU8(addr);
+        uint pix = ((tx & 1u) != 0u) ? (byteVal >> 4) : (byteVal & 0xFu);
+        if (pix == 0u)
+            return false;
+        uint palNum = (entry >> 12) & 0xFu;
+        outColor = ReadPlttU16((palNum * 16u + pix) * 2u);
+        return true;
+    }
+
+    uint screenBase = ((cnt >> 8) & 0x1Fu) * 0x800u;
+    bool is8bpp     = ((cnt >> 7) & 1u) != 0u;
+    uint sizeMode   = (cnt >> 14) & 3u;
+
+    uint xx = uint(x + offX) & 0x1FFu;
+    uint yy = uint(y + offY) & 0x1FFu;
+
+    uint sb = 0u;
+    if (sizeMode == 1u)
+        sb = (xx >> 8) & 1u;
+    else if (sizeMode == 2u)
+        sb = (yy >> 8) & 1u;
+    else if (sizeMode == 3u)
+        sb = ((xx >> 8) & 1u) + (((yy >> 8) & 1u) << 1);
+
+    uint tileIdx   = sb * 0x400u + ((yy & 0xFFu) >> 3) * 32u + ((xx & 0xFFu) >> 3);
+    uint entryAddr = (screenBase + (tileIdx << 1)) & 0xFFFFu;
+    uint entry     = ReadVramU16(entryAddr);
+
+    uint tileNum = entry & 0x3FFu;
+    bool hFlip   = (entry & (1u << 10)) != 0u;
+    bool vFlip   = (entry & (1u << 11)) != 0u;
+    uint tx      = hFlip ? (7u - (xx & 7u)) : (xx & 7u);
+    uint ty      = vFlip ? (7u - (yy & 7u)) : (yy & 7u);
+
+    if (!is8bpp)
+    {
+        uint addr = charBase + tileNum * 32u + ty * 4u + (tx >> 1);
+        if (addr >= 0x10000u)
+            return false;
+        uint byteVal = ReadVramU8(addr);
+        uint pix = ((tx & 1u) != 0u) ? (byteVal >> 4) : (byteVal & 0xFu);
+        if (pix == 0u)
+            return false;
+        uint palNum = (entry >> 12) & 0xFu;
+        outColor = ReadPlttU16((palNum * 16u + pix) * 2u);
+        return true;
+    }
+    else
+    {
+        uint addr = charBase + tileNum * 64u + ty * 8u + tx;
+        if (addr >= 0x10000u)
+            return false;
+        uint pix = ReadVramU8(addr);
+        if (pix == 0u)
+            return false;
+        outColor = ReadPlttU16(pix * 2u);
+        return true;
+    }
+}
+
 bool SampleBgText(int bg, int sy, int x, int y, uint cnt, out uint outColor)
 {
     uint charBase   = ((cnt >> 2) & 3u) * 0x4000u;
@@ -237,8 +331,8 @@ bool SampleBgText(int bg, int sy, int x, int y, uint cnt, out uint outColor)
     {
         uint baseX = vp.extOriginPacked & 0xFFu;
         uint baseY = (vp.extOriginPacked >> 8) & 0xFFu;
-        int diffX  = bitfieldExtract(int((scanlines[sy].bghofs[bg] - baseX) & 0xFFu), 0, 8);
-        int diffY  = bitfieldExtract(int((scanlines[sy].bgvofs[bg] - baseY) & 0xFFu), 0, 8);
+        int diffX  = bitfieldExtract(int((SCAN_F(sy, bghofs[bg]) - baseX) & 0xFFu), 0, 8);
+        int diffY  = bitfieldExtract(int((SCAN_F(sy, bgvofs[bg]) - baseY) & 0xFFu), 0, 8);
         int mapX   = x + diffX + EXT_ORIGIN_PIX_X;
         int mapY   = y + diffY + EXT_ORIGIN_PIX_Y;
         if (mapX < 0 || mapX >= int(EXT_MAP_W * 8u) || mapY < 0 || mapY >= int(EXT_MAP_H * 8u))
@@ -254,7 +348,7 @@ bool SampleBgText(int bg, int sy, int x, int y, uint cnt, out uint outColor)
         uint metaY   = uint(mapY) >> 4;
         uint byteVal;
 
-        if ((vp.flags & PPU_FLAG_HAS_EXT_SEC) != 0u)
+        if (kFastPath == 0u && (vp.flags & PPU_FLAG_HAS_EXT_SEC) != 0u)
         {
             uint slot = ReadExtMetaSlot(metaX, metaY);
             if (slot > 0u && slot <= 4u)
@@ -307,8 +401,8 @@ bool SampleBgText(int bg, int sy, int x, int y, uint cnt, out uint outColor)
     bool is8bpp     = ((cnt >> 7) & 1u) != 0u;
     uint sizeMode   = (cnt >> 14) & 3u;
 
-    uint xx = uint(x + int(scanlines[sy].bghofs[bg] & 0x1FFu)) & 0x1FFu;
-    uint yy = uint(y + int(scanlines[sy].bgvofs[bg] & 0x1FFu)) & 0x1FFu;
+    uint xx = uint(x + int(SCAN_F(sy, bghofs[bg]) & 0x1FFu)) & 0x1FFu;
+    uint yy = uint(y + int(SCAN_F(sy, bgvofs[bg]) & 0x1FFu)) & 0x1FFu;
 
     uint sb = 0u;
     if (sizeMode == 1u)
@@ -402,7 +496,7 @@ bool SampleTopSprite(int sy, int x, int y, bool obj1D,
     outPrio  = 4;
     outSemi  = false;
 
-    uint mos     = scanlines[sy].mosaic;
+    uint mos     = (kFastPath != 0u) ? 0u : scanlines[sy].mosaic;
     uint objMosX = ((mos >> 8) & 0xFu) + 1u;
     uint objMosY = ((mos >> 12) & 0xFu) + 1u;
 
@@ -434,7 +528,7 @@ bool SampleTopSprite(int sy, int x, int y, bool obj1D,
 
                 int sprX = x;
                 int sprY = y;
-                if ((a0 & (1u << 12)) != 0u)
+                if (kFastPath == 0u && (a0 & (1u << 12)) != 0u)
                 {
                     sprX = ApplyMosaic(sprX, objMosX);
                     sprY = ApplyMosaic(sprY, objMosY);
@@ -539,7 +633,7 @@ bool SampleObjWinAt(int sy, int x, int y, uint dispcnt)
         return false;
 
     bool obj1D   = (dispcnt & (1u << 6)) != 0u;
-    uint mos     = scanlines[sy].mosaic;
+    uint mos     = (kFastPath != 0u) ? 0u : scanlines[sy].mosaic;
     uint objMosX = ((mos >> 8) & 0xFu) + 1u;
     uint objMosY = ((mos >> 12) & 0xFu) + 1u;
 
@@ -691,16 +785,16 @@ uint ComputeWindowMask(int sy, int x, int y, uint dispcnt)
         return 0x3Fu;
     bool isExt = (vp.flags & PPU_FLAG_EXTENDED_VIEW) != 0u;
     if ((dispcnt & (1u << 13)) != 0u
-        && InWindowAxis(x, scanlines[sy].win0h, 240, isExt)
-        && InWindowAxis(y, scanlines[sy].win0v, 160, isExt))
-        return scanlines[sy].winin & 0x3Fu;
+        && InWindowAxis(x, SCAN_F(sy, win0h), 240, isExt)
+        && InWindowAxis(y, SCAN_F(sy, win0v), 160, isExt))
+        return SCAN_F(sy, winin) & 0x3Fu;
     if ((dispcnt & (1u << 14)) != 0u
-        && InWindowAxis(x, scanlines[sy].win1h, 240, isExt)
-        && InWindowAxis(y, scanlines[sy].win1v, 160, isExt))
-        return (scanlines[sy].winin >> 8) & 0x3Fu;
-    if (SampleObjWinAt(sy, x, y, dispcnt))
-        return (scanlines[sy].winout >> 8) & 0x3Fu;
-    return scanlines[sy].winout & 0x3Fu;
+        && InWindowAxis(x, SCAN_F(sy, win1h), 240, isExt)
+        && InWindowAxis(y, SCAN_F(sy, win1v), 160, isExt))
+        return (SCAN_F(sy, winin) >> 8) & 0x3Fu;
+    if (kFastPath == 0u && SampleObjWinAt(sy, x, y, dispcnt))
+        return (SCAN_F(sy, winout) >> 8) & 0x3Fu;
+    return SCAN_F(sy, winout) & 0x3Fu;
 }
 
 uint BlendColors(uint top, uint bot, uint bldcnt, uint bldalpha, uint bldy,
@@ -773,26 +867,70 @@ void main()
         int y0 = int(gl_WorkGroupID.y) * 8  - vp.safeOffsetY;
         sWgBounds = ivec4(x0, y0, x0 + 32, y0 + 8);
 
-        int maxSy = max(int(vp.scanlineCount) - 1, 0);
-        uint maxMosX = 0u;
-        uint maxMosY = 0u;
-        if (maxSy == 0)
+        if (kFastPath != 0u)
         {
-            uint mos = scanlines[0].mosaic;
-            maxMosX = (mos >> 8) & 0xFu;
-            maxMosY = (mos >> 12) & 0xFu;
+            sScan0 = scanlines[0];
+            sWgObjMosX = 0u;
+            sWgObjMosY = 0u;
+
+            uint count    = 0u;
+            uint dispcnt0 = sScan0.dispcnt;
+            uint baseX    = vp.extOriginPacked & 0xFFu;
+            uint baseY    = (vp.extOriginPacked >> 8) & 0xFFu;
+            for (uint prio = 0u; prio < 4u; prio++)
+            {
+                for (uint bg = 0u; bg < 4u; bg++)
+                {
+                    if ((dispcnt0 & (1u << (8u + bg))) == 0u)
+                        continue;
+                    uint cnt = sScan0.bgcnt[bg];
+                    if ((cnt & 3u) != prio)
+                        continue;
+                    bool isExt = (bg >= 1u && bg <= 3u && (vp.extendedMask & (1u << bg)) != 0u);
+                    sBgId[count]    = bg;
+                    sBgPrio[count]  = prio;
+                    sBgCnt[count]   = cnt;
+                    sBgIsExt[count] = isExt ? 1u : 0u;
+                    if (isExt)
+                    {
+                        int diffX = bitfieldExtract(int((sScan0.bghofs[bg] - baseX) & 0xFFu), 0, 8);
+                        int diffY = bitfieldExtract(int((sScan0.bgvofs[bg] - baseY) & 0xFFu), 0, 8);
+                        sBgOffX[count] = diffX + EXT_ORIGIN_PIX_X;
+                        sBgOffY[count] = diffY + EXT_ORIGIN_PIX_Y;
+                    }
+                    else
+                    {
+                        sBgOffX[count] = int(sScan0.bghofs[bg] & 0x1FFu);
+                        sBgOffY[count] = int(sScan0.bgvofs[bg] & 0x1FFu);
+                    }
+                    count++;
+                }
+            }
+            sBgCount = count;
         }
         else
         {
-            for (int dy = 0; dy < 8; dy++)
+            int maxSy = max(int(vp.scanlineCount) - 1, 0);
+            uint maxMosX = 0u;
+            uint maxMosY = 0u;
+            if (maxSy == 0)
             {
-                uint mos = scanlines[clamp(y0 + dy, 0, maxSy)].mosaic;
-                maxMosX = max(maxMosX, (mos >> 8) & 0xFu);
-                maxMosY = max(maxMosY, (mos >> 12) & 0xFu);
+                uint mos = scanlines[0].mosaic;
+                maxMosX = (mos >> 8) & 0xFu;
+                maxMosY = (mos >> 12) & 0xFu;
             }
+            else
+            {
+                for (int dy = 0; dy < 8; dy++)
+                {
+                    uint mos = scanlines[clamp(y0 + dy, 0, maxSy)].mosaic;
+                    maxMosX = max(maxMosX, (mos >> 8) & 0xFu);
+                    maxMosY = max(maxMosY, (mos >> 12) & 0xFu);
+                }
+            }
+            sWgObjMosX = maxMosX;
+            sWgObjMosY = maxMosY;
         }
-        sWgObjMosX = maxMosX;
-        sWgObjMosY = maxMosY;
     }
     barrier();
 
@@ -817,8 +955,8 @@ void main()
             bool isExtPos, wrap320x256;
             if (DecodeSpritePos(tid, a0, a1, sx, sy, isExtPos, wrap320x256))
             {
-                int mosPadX = ((a0 & (1u << 12)) != 0u) ? int(sWgObjMosX) : 0;
-                int mosPadY = ((a0 & (1u << 12)) != 0u) ? int(sWgObjMosY) : 0;
+                int mosPadX = (kFastPath == 0u && (a0 & (1u << 12)) != 0u) ? int(sWgObjMosX) : 0;
+                int mosPadY = (kFastPath == 0u && (a0 & (1u << 12)) != 0u) ? int(sWgObjMosY) : 0;
 
                 bool hitX, hitY;
                 if (wrap320x256)
@@ -854,7 +992,7 @@ void main()
                         atomicOr(sTileSpriteMask[prio][wIdx], bitMask);
                         atomicOr(sPrioWordMask[prio], 1u << wIdx);
                     }
-                    else
+                    else if (kFastPath == 0u)
                     {
                         atomicOr(sTileObjWinMask[wIdx], bitMask);
                         atomicOr(sObjWinWordMask, 1u << wIdx);
@@ -874,7 +1012,7 @@ void main()
     int maxSy = max(int(vp.scanlineCount) - 1, 0);
     int sy = clamp(gy, 0, maxSy);
 
-    uint dispcnt = scanlines[sy].dispcnt;
+    uint dispcnt = SCAN_F(sy, dispcnt);
     if ((dispcnt & (1u << 7)) != 0u)
     {
         // Forced blank -> white on GBA hardware
@@ -882,11 +1020,165 @@ void main()
         return;
     }
 
-    uint mode = dispcnt & 7u;
-    uint modeBgMask = (mode == 0u) ? 0xFu : ((mode == 1u) ? 0x7u : ((mode == 2u) ? 0xCu : 0u));
+    if (kFastPath != 0u && kNoWinNoBlend != 0u)
+    {
+        bool objEnabled = (dispcnt & (1u << 12)) != 0u;
+        bool obj1D      = (dispcnt & (1u << 6)) != 0u;
+        uint objColor   = 0u;
+        int  objPrio    = 4;
+        bool objSemi    = false;
+        bool objHit     = false;
+        if (objEnabled && (sPrioWordMask[0] | sPrioWordMask[1] | sPrioWordMask[2] | sPrioWordMask[3]) != 0u)
+        {
+            objHit = SampleTopSprite(sy, gx, gy, obj1D, objColor, objPrio, objSemi);
+        }
+
+        for (uint i = 0u; i < sBgCount; i++)
+        {
+            if (objHit && objPrio <= int(sBgPrio[i]))
+            {
+                imageStore(outImage, pos, UnpackRgb555(objColor));
+                return;
+            }
+            uint bg = sBgId[i];
+            if (bg == 0u && (vp.flags & PPU_FLAG_CLIP_BG0_SAFE) != 0u
+                && (gx < 0 || gx >= 240 || gy < 0 || gy >= 160))
+                continue;
+            uint c;
+            if (SampleBgTextFast(int(bg), gx, gy, sBgCnt[i], sBgIsExt[i] != 0u, sBgOffX[i], sBgOffY[i], c))
+            {
+                imageStore(outImage, pos, UnpackRgb555(c));
+                return;
+            }
+        }
+        if (objHit)
+        {
+            imageStore(outImage, pos, UnpackRgb555(objColor));
+            return;
+        }
+        imageStore(outImage, pos, UnpackRgb555(sScan0.backdropColor));
+        return;
+    }
+
+    if (kFastPath != 0u)
+    {
+        uint winMask    = ComputeWindowMask(sy, gx, gy, dispcnt);
+        uint bldcnt     = sScan0.bldcnt;
+        uint blendMode  = (bldcnt >> 6) & 3u;
+        bool allowBlend = (winMask & (1u << 5)) != 0u;
+        bool objEnabled = (dispcnt & (1u << 12)) != 0u && (winMask & (1u << 4)) != 0u;
+        bool obj1D      = (dispcnt & (1u << 6)) != 0u;
+
+        uint objColor = 0u;
+        int  objPrio  = 4;
+        bool objSemi  = false;
+        bool objHit   = false;
+        if (objEnabled && (sPrioWordMask[0] | sPrioWordMask[1] | sPrioWordMask[2] | sPrioWordMask[3]) != 0u)
+        {
+            objHit = SampleTopSprite(sy, gx, gy, obj1D, objColor, objPrio, objSemi);
+        }
+
+        uint backdrop = sScan0.backdropColor;
+        uint topColor = backdrop;
+        uint topMask  = 1u << 5;
+        uint botColor = backdrop;
+        uint botMask  = 1u << 5;
+        bool topSemi  = false;
+        bool hasTop   = false;
+        bool needBot  = false;
+        bool done     = false;
+
+        for (uint i = 0u; i < sBgCount && !done; i++)
+        {
+            if (objHit && objPrio <= int(sBgPrio[i]))
+            {
+                if (!hasTop)
+                {
+                    topColor = objColor;
+                    topMask  = 1u << 4;
+                    topSemi  = objSemi;
+                    hasTop   = true;
+                    needBot  = topSemi || (allowBlend && blendMode == 1u && (bldcnt & topMask) != 0u);
+                    objHit   = false;
+                    if (!needBot)
+                    {
+                        done = true;
+                        break;
+                    }
+                }
+                else
+                {
+                    botColor = objColor;
+                    botMask  = 1u << 4;
+                    done     = true;
+                    break;
+                }
+            }
+
+            uint bg = sBgId[i];
+            if ((winMask & (1u << bg)) == 0u)
+                continue;
+            if (bg == 0u && (vp.flags & PPU_FLAG_CLIP_BG0_SAFE) != 0u
+                && (gx < 0 || gx >= 240 || gy < 0 || gy >= 160))
+                continue;
+
+            uint c;
+            if (SampleBgTextFast(int(bg), gx, gy, sBgCnt[i], sBgIsExt[i] != 0u, sBgOffX[i], sBgOffY[i], c))
+            {
+                if (!hasTop)
+                {
+                    topColor = c;
+                    topMask  = 1u << bg;
+                    hasTop   = true;
+                    needBot  = allowBlend && blendMode == 1u && (bldcnt & topMask) != 0u;
+                    if (!needBot)
+                    {
+                        done = true;
+                        break;
+                    }
+                }
+                else
+                {
+                    botColor = c;
+                    botMask  = 1u << bg;
+                    done     = true;
+                    break;
+                }
+            }
+        }
+        if (!done && objHit)
+        {
+            if (!hasTop)
+            {
+                topColor = objColor;
+                topMask  = 1u << 4;
+                topSemi  = objSemi;
+                hasTop   = true;
+            }
+            else
+            {
+                botColor = objColor;
+                botMask  = 1u << 4;
+            }
+        }
+
+        uint finalColor = topColor;
+        if (topSemi || (allowBlend && blendMode != 0u))
+        {
+            finalColor = BlendColors(topColor, botColor, bldcnt,
+                                     sScan0.bldalpha, sScan0.bldy,
+                                     topMask, botMask, topSemi, allowBlend);
+        }
+
+        imageStore(outImage, pos, UnpackRgb555(finalColor));
+        return;
+    }
+
+    uint mode = (kFastPath != 0u) ? 0u : (dispcnt & 7u);
+    uint modeBgMask = (kFastPath != 0u) ? 0xFu : ((mode == 0u) ? 0xFu : ((mode == 1u) ? 0x7u : ((mode == 2u) ? 0xCu : 0u)));
 
     uint winMask    = ComputeWindowMask(sy, gx, gy, dispcnt);
-    uint bldcnt     = scanlines[sy].bldcnt;
+    uint bldcnt     = SCAN_F(sy, bldcnt);
     uint blendMode  = (bldcnt >> 6) & 3u;
     bool allowBlend = (winMask & (1u << 5)) != 0u;
     bool objEnabled = (dispcnt & (1u << 12)) != 0u && (winMask & (1u << 4)) != 0u;
@@ -895,10 +1187,10 @@ void main()
 
     uint bgPrioMask = 0u;
     uint bgcnt0 = 0u, bgcnt1 = 0u, bgcnt2 = 0u, bgcnt3 = 0u;
-    if ((bgEnabled & 1u) != 0u) { bgcnt0 = scanlines[sy].bgcnt[0]; bgPrioMask |= 1u << ((bgcnt0 & 3u) * 4u + 0u); }
-    if ((bgEnabled & 2u) != 0u) { bgcnt1 = scanlines[sy].bgcnt[1]; bgPrioMask |= 1u << ((bgcnt1 & 3u) * 4u + 1u); }
-    if ((bgEnabled & 4u) != 0u) { bgcnt2 = scanlines[sy].bgcnt[2]; bgPrioMask |= 1u << ((bgcnt2 & 3u) * 4u + 2u); }
-    if ((bgEnabled & 8u) != 0u) { bgcnt3 = scanlines[sy].bgcnt[3]; bgPrioMask |= 1u << ((bgcnt3 & 3u) * 4u + 3u); }
+    if ((bgEnabled & 1u) != 0u) { bgcnt0 = SCAN_F(sy, bgcnt[0]); bgPrioMask |= 1u << ((bgcnt0 & 3u) * 4u + 0u); }
+    if ((bgEnabled & 2u) != 0u) { bgcnt1 = SCAN_F(sy, bgcnt[1]); bgPrioMask |= 1u << ((bgcnt1 & 3u) * 4u + 1u); }
+    if ((bgEnabled & 4u) != 0u) { bgcnt2 = SCAN_F(sy, bgcnt[2]); bgPrioMask |= 1u << ((bgcnt2 & 3u) * 4u + 2u); }
+    if ((bgEnabled & 8u) != 0u) { bgcnt3 = SCAN_F(sy, bgcnt[3]); bgPrioMask |= 1u << ((bgcnt3 & 3u) * 4u + 3u); }
 
     uint objColor = 0u;
     int  objPrio  = 4;
@@ -909,7 +1201,7 @@ void main()
         objHit = SampleTopSprite(sy, gx, gy, obj1D, objColor, objPrio, objSemi);
     }
 
-    uint backdrop = scanlines[sy].backdropColor;
+    uint backdrop = SCAN_F(sy, backdropColor);
     uint topColor = backdrop;
     uint topMask  = 1u << 5;
     uint botColor = backdrop;
@@ -957,7 +1249,7 @@ void main()
 
             int bgX = gx;
             int bgY = gy;
-            if ((cnt & (1u << 6)) != 0u)
+            if (kFastPath == 0u && (cnt & (1u << 6)) != 0u)
             {
                 uint mos    = scanlines[sy].mosaic;
                 uint bgMosX = (mos & 0xFu) + 1u;
@@ -967,10 +1259,18 @@ void main()
             }
 
             uint c;
-            bool isAffineBg = (mode == 1u && bg == 2) || (mode == 2u && bg >= 2);
-            bool hit = isAffineBg
-                ? SampleBgAffine(bg, clamp(bgY, 0, maxSy), bgX, cnt, c)
-                : SampleBgText(bg, sy, bgX, bgY, cnt, c);
+            bool hit;
+            if (kFastPath != 0u)
+            {
+                hit = SampleBgText(bg, sy, bgX, bgY, cnt, c);
+            }
+            else
+            {
+                bool isAffineBg = (mode == 1u && bg == 2) || (mode == 2u && bg >= 2);
+                hit = isAffineBg
+                    ? SampleBgAffine(bg, clamp(bgY, 0, maxSy), bgX, cnt, c)
+                    : SampleBgText(bg, sy, bgX, bgY, cnt, c);
+            }
 
             if (hit)
             {
@@ -1001,7 +1301,7 @@ void main()
     if (topSemi || (allowBlend && blendMode != 0u))
     {
         finalColor = BlendColors(topColor, botColor, bldcnt,
-                                 scanlines[sy].bldalpha, scanlines[sy].bldy,
+                                 SCAN_F(sy, bldalpha), SCAN_F(sy, bldy),
                                  topMask, botMask, topSemi, allowBlend);
     }
 
