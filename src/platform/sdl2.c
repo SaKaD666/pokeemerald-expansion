@@ -23,7 +23,7 @@ static u16 sKeys;
 static bool isRunning = true;
 static bool sTurbo = false;
 static u32 sTurboFrame;
-static Uint32 sLastVBlankTicks;
+static Uint64 sLastVBlankPerf = 0;
 static SDL_AudioDeviceID sAudioDevice;
 
 extern void AgbMain(void);
@@ -198,13 +198,26 @@ void VBlankIntrWait(void)
     }
 #endif
 
-    if (!sTurbo)
+    if (sTurbo)
     {
-        Uint32 now = SDL_GetTicks();
-        Uint32 elapsed = sLastVBlankTicks == 0 ? 17 : now - sLastVBlankTicks;
-        if (elapsed < 16)
-            SDL_Delay(16 - elapsed);
-        sLastVBlankTicks = SDL_GetTicks();
+        sLastVBlankPerf = 0;
+    }
+    else
+    {
+        Uint64 freq = SDL_GetPerformanceFrequency();
+        Uint64 targetTicks = freq / 60;
+        Uint64 now = SDL_GetPerformanceCounter();
+        if (sLastVBlankPerf != 0 && now >= sLastVBlankPerf)
+        {
+            Uint64 elapsed = now - sLastVBlankPerf;
+            if (elapsed < targetTicks)
+            {
+                double remainingMs = ((double)(targetTicks - elapsed) * 1000.0) / (double)freq;
+                if (remainingMs > 1.5)
+                    SDL_Delay((Uint32)(remainingMs - 1.0));
+            }
+        }
+        sLastVBlankPerf = SDL_GetPerformanceCounter();
     }
     Platform_FlushSaveIfDirty();
 }
