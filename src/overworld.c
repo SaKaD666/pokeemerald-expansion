@@ -568,12 +568,52 @@ void LoadObjEventTemplatesFromHeader(void)
 
 void LoadSaveblockObjEventScripts(void)
 {
+#ifdef PORTABLE
+    const struct ObjectEventTemplate *mapHeaderObjTemplates =
+        (gMapHeader.events != NULL) ? gMapHeader.events->objectEvents : NULL;
+    struct ObjectEventTemplate *savObjTemplates = gSaveBlock1Ptr->objectEventTemplates;
+    s32 count = (gMapHeader.events != NULL && gMapHeader.events->objectEvents != NULL)
+        ? gMapHeader.events->objectEventCount
+        : 0;
+    s32 i;
+
+    if (count > OBJECT_EVENT_TEMPLATES_COUNT)
+        count = OBJECT_EVENT_TEMPLATES_COUNT;
+
+    for (i = 0; i < count; i++)
+    {
+        if (mapHeaderObjTemplates[i].kind == OBJ_KIND_CLONE)
+        {
+            u8 localId = mapHeaderObjTemplates[i].targetLocalId;
+            u8 mapNum = mapHeaderObjTemplates[i].targetMapNum;
+            u8 mapGroup = mapHeaderObjTemplates[i].targetMapGroup;
+            const struct MapHeader *connectionMap = Overworld_GetMapHeaderByGroupAndId(mapGroup, mapNum);
+
+            if (connectionMap != NULL
+                && connectionMap->events != NULL
+                && connectionMap->events->objectEvents != NULL
+                && localId > 0
+                && localId <= connectionMap->events->objectEventCount)
+                savObjTemplates[i].script = connectionMap->events->objectEvents[localId - 1].script;
+            else
+                savObjTemplates[i].script = NULL;
+        }
+        else
+        {
+            savObjTemplates[i].script = mapHeaderObjTemplates[i].script;
+        }
+    }
+
+    for (; i < OBJECT_EVENT_TEMPLATES_COUNT; i++)
+        savObjTemplates[i].script = NULL;
+#else
     const struct ObjectEventTemplate *mapHeaderObjTemplates = gMapHeader.events->objectEvents;
     struct ObjectEventTemplate *savObjTemplates = gSaveBlock1Ptr->objectEventTemplates;
     s32 i;
 
     for (i = 0; i < OBJECT_EVENT_TEMPLATES_COUNT; i++)
         savObjTemplates[i].script = mapHeaderObjTemplates[i].script;
+#endif
 }
 
 static struct ObjectEventTemplate *GetObjectEventTemplate(u8 localId)
