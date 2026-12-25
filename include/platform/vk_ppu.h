@@ -14,6 +14,7 @@
 
 #define VK_PPU_FLAG_EXTENDED_VIEW (1u << 0)
 #define VK_PPU_FLAG_CLIP_BG0_SAFE (1u << 1)
+#define VK_PPU_FLAG_HAS_EXT_SEC   (1u << 2)
 
 #define VK_PPU_EXT_MAP_W             80u
 #define VK_PPU_EXT_MAP_H             48u

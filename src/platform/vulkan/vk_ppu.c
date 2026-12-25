@@ -124,6 +124,8 @@ static u8 ResolveExtSecSlot(const struct MapLayout *srcLayout, void *userData)
         if (sExtSecCache[i].valid && sExtSecCache[i].tileset == sec)
         {
             sExtSecCache[i].lastUsedFrame = sExtSecFrameCounter;
+            if (userData != NULL)
+                *(bool *)userData = true;
             return (u8)(i + 1u);
         }
     }
@@ -184,6 +186,8 @@ static u8 ResolveExtSecSlot(const struct MapLayout *srcLayout, void *userData)
     for (i = 0; i < VK_PPU_FRAMES_IN_FLIGHT; i++)
         sExtSecTilesDirtyMask[i] |= (1u << chosen);
 
+    if (userData != NULL)
+        *(bool *)userData = true;
     return (u8)(chosen + 1u);
 }
 
@@ -680,6 +684,7 @@ void VkPpu_CaptureFrame(struct PpuViewport *outViewport,
                 const uint32_t stride = VK_PPU_EXT_MAP_W * VK_PPU_EXT_MAP_H;
                 u8 tileOffX = 0;
                 u8 tileOffY = 0;
+                bool hasExtSec = false;
                 sExtSecFrameCounter++;
                 if (FieldCamera_FillExtendedTilemaps(
                         sExtTilemapSnapshot,
@@ -689,9 +694,13 @@ void VkPpu_CaptureFrame(struct PpuViewport *outViewport,
                         VK_PPU_EXT_MAP_W, VK_PPU_EXT_MAP_H,
                         VK_PPU_EXT_MAP_ORIGIN_META_X, VK_PPU_EXT_MAP_ORIGIN_META_Y,
                         &tileOffX, &tileOffY,
-                        ResolveExtSecSlot, NULL))
+                        ResolveExtSecSlot, &hasExtSec))
                 {
-                    SyncExtSecPalettesForActiveSlots();
+                    if (hasExtSec)
+                    {
+                        SyncExtSecPalettesForActiveSlots();
+                        outViewport->flags |= VK_PPU_FLAG_HAS_EXT_SEC;
+                    }
                     outViewport->extendedMask    = bgExtMask;
                     outViewport->extOriginPacked = ((uint32_t)(tileOffX * 8u) & 0xFFu)
                                                  | (((uint32_t)(tileOffY * 8u) & 0xFFu) << 8);
@@ -737,16 +746,19 @@ void VkPpu_UploadAndRecord(VkCommandBuffer cmd, uint32_t frameIdx,
     if (viewport->extendedMask != 0u)
     {
         memcpy(sPpu.extTilemapBuf[slot].mapping, sExtTilemapSnapshot, VK_PPU_EXT_MAP_BYTES);
-        memcpy(sPpu.extSecBuf[slot].mapping, &sExtSecHeader, VK_PPU_EXT_SEC_HEADER_BYTES);
-        if (sExtSecTilesDirtyMask[slot] != 0u)
+        if ((viewport->flags & VK_PPU_FLAG_HAS_EXT_SEC) != 0u)
         {
-            uint8_t *dstTiles = (uint8_t *)sPpu.extSecBuf[slot].mapping + VK_PPU_EXT_SEC_HEADER_BYTES;
-            for (uint32_t i = 0; i < VK_PPU_EXT_SEC_MAX_SLOTS; i++)
+            memcpy(sPpu.extSecBuf[slot].mapping, &sExtSecHeader, VK_PPU_EXT_SEC_HEADER_BYTES);
+            if (sExtSecTilesDirtyMask[slot] != 0u)
             {
-                if (sExtSecTilesDirtyMask[slot] & (1u << i))
-                    memcpy(dstTiles + i * VK_PPU_EXT_SEC_TILE_BYTES, sExtSecTiles[i], VK_PPU_EXT_SEC_TILE_BYTES);
+                uint8_t *dstTiles = (uint8_t *)sPpu.extSecBuf[slot].mapping + VK_PPU_EXT_SEC_HEADER_BYTES;
+                for (uint32_t i = 0; i < VK_PPU_EXT_SEC_MAX_SLOTS; i++)
+                {
+                    if (sExtSecTilesDirtyMask[slot] & (1u << i))
+                        memcpy(dstTiles + i * VK_PPU_EXT_SEC_TILE_BYTES, sExtSecTiles[i], VK_PPU_EXT_SEC_TILE_BYTES);
+                }
+                sExtSecTilesDirtyMask[slot] = 0u;
             }
-            sExtSecTilesDirtyMask[slot] = 0u;
         }
     }
 

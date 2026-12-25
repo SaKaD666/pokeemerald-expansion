@@ -66,6 +66,7 @@ const uint OAM_EXT_WRAP_320x256 = 1u << 2;
 
 const uint PPU_FLAG_EXTENDED_VIEW = 1u << 0;
 const uint PPU_FLAG_CLIP_BG0_SAFE = 1u << 1;
+const uint PPU_FLAG_HAS_EXT_SEC   = 1u << 2;
 
 const uint EXT_MAP_W        = 80u;
 const uint EXT_MAP_H        = 48u;
@@ -76,10 +77,16 @@ shared uint  sPltt[256];
 shared uint  sOam[256];
 shared uint  sOamExt[256];
 
-int ModPos(int v, int m)
+int ModPos320(int v)
 {
-    int r = v % m;
-    return (r < 0) ? (r + m) : r;
+    int r = v;
+    if (r < 0 || r >= 320)
+    {
+        uint u = uint(r + 35200);
+        uint q = (u * 52429u) >> 24u;
+        r = int(u - q * 320u);
+    }
+    return r;
 }
 
 bool DecodeSpritePos(uint idx, uint a0, uint a1, out int outX, out int outY, out bool outIsExt, out bool outWrap320x256)
@@ -152,15 +159,28 @@ void ReadOamMatrix(uint matIdx, out int mpa, out int mpb, out int mpc, out int m
     mpd = bitfieldExtract(int(sOam[base + 7u]), 16, 16);
 }
 
+const uint kInvMos[17] = uint[17](
+    0u, 65536u, 32768u, 21846u, 16384u, 13108u, 10923u, 9363u, 8192u,
+    7282u, 6554u, 5958u, 5462u, 5042u, 4682u, 4370u, 4096u
+);
+
 int ApplyMosaic(int coord, uint mosSize)
 {
     if (mosSize <= 1u)
         return coord;
-    int m = int(mosSize);
-    int rem = coord % m;
-    if (rem < 0)
-        rem += m;
-    return coord - rem;
+    uint inv = kInvMos[min(mosSize, 16u)];
+    if (coord >= 0)
+    {
+        uint u = uint(coord);
+        uint q = (u * inv) >> 16u;
+        return int(q * mosSize);
+    }
+    else
+    {
+        uint u = uint(-coord) + mosSize - 1u;
+        uint q = (u * inv) >> 16u;
+        return -int(q * mosSize);
+    }
 }
 
 void GetSpriteSize(uint shape, uint sizeBits, out int w, out int h)
@@ -232,40 +252,43 @@ bool SampleBgText(int bg, int sy, int x, int y, uint cnt, out uint outColor)
         uint ty      = vFlip ? (7u - (uint(mapY) & 7u)) : (uint(mapY) & 7u);
         uint metaX   = uint(mapX) >> 4;
         uint metaY   = uint(mapY) >> 4;
-        uint slot    = ReadExtMetaSlot(metaX, metaY);
         uint byteVal;
 
-        if (slot > 0u && slot <= 4u)
+        if ((vp.flags & PPU_FLAG_HAS_EXT_SEC) != 0u)
         {
-            uint slotIdx      = slot - 1u;
-            uint info         = extSec.slotInfo[slotIdx];
-            uint primaryTiles = info & 0xFFFFu;
-            uint primaryPals  = info >> 16;
-
-            if (tileNum >= primaryTiles)
+            uint slot = ReadExtMetaSlot(metaX, metaY);
+            if (slot > 0u && slot <= 4u)
             {
-                uint secTile = tileNum - primaryTiles;
-                if (secTile >= 512u)
-                    return false;
-                byteVal = ReadExtSecTileU8(slotIdx, secTile * 32u + ty * 4u + (tx >> 1));
-            }
-            else
-            {
-                uint addr = charBase + tileNum * 32u + ty * 4u + (tx >> 1);
-                if (addr >= 0x10000u)
-                    return false;
-                byteVal = ReadVramU8(addr);
-            }
+                uint slotIdx      = slot - 1u;
+                uint info         = extSec.slotInfo[slotIdx];
+                uint primaryTiles = info & 0xFFFFu;
+                uint primaryPals  = info >> 16;
 
-            uint pix = ((tx & 1u) != 0u) ? (byteVal >> 4) : (byteVal & 0xFu);
-            if (pix == 0u)
-                return false;
-            uint palNum = (entry >> 12) & 0xFu;
-            if (palNum >= primaryPals && palNum < 13u)
-                outColor = ReadExtSecPalU16(slotIdx, palNum * 16u + pix);
-            else
-                outColor = ReadPlttU16((palNum * 16u + pix) * 2u);
-            return true;
+                if (tileNum >= primaryTiles)
+                {
+                    uint secTile = tileNum - primaryTiles;
+                    if (secTile >= 512u)
+                        return false;
+                    byteVal = ReadExtSecTileU8(slotIdx, secTile * 32u + ty * 4u + (tx >> 1));
+                }
+                else
+                {
+                    uint addr = charBase + tileNum * 32u + ty * 4u + (tx >> 1);
+                    if (addr >= 0x10000u)
+                        return false;
+                    byteVal = ReadVramU8(addr);
+                }
+
+                uint pix = ((tx & 1u) != 0u) ? (byteVal >> 4) : (byteVal & 0xFu);
+                if (pix == 0u)
+                    return false;
+                uint palNum = (entry >> 12) & 0xFu;
+                if (palNum >= primaryPals && palNum < 13u)
+                    outColor = ReadExtSecPalU16(slotIdx, palNum * 16u + pix);
+                else
+                    outColor = ReadPlttU16((palNum * 16u + pix) * 2u);
+                return true;
+            }
         }
 
         uint addr = charBase + tileNum * 32u + ty * 4u + (tx >> 1);
@@ -424,8 +447,8 @@ bool SampleTopSprite(int sy, int x, int y, bool obj1D,
                 int tx, ty;
                 if (wrap320x256)
                 {
-                    tx = ModPos(sprX - spriteX, 320);
-                    ty = ModPos(sprY - spriteY, 256);
+                    tx = ModPos320(sprX - spriteX);
+                    ty = (sprY - spriteY) & 255;
                     if (tx >= boxW || ty >= boxH)
                         continue;
                 }
@@ -559,8 +582,8 @@ bool SampleObjWinAt(int sy, int x, int y, uint dispcnt)
             int tx, ty;
             if (wrap320x256)
             {
-                tx = ModPos(sprX - spriteX, 320);
-                ty = ModPos(sprY - spriteY, 256);
+                tx = ModPos320(sprX - spriteX);
+                ty = (sprY - spriteY) & 255;
                 if (tx >= boxW || ty >= boxH)
                     continue;
             }
@@ -791,8 +814,8 @@ void main()
                 bool hitX, hitY;
                 if (wrap320x256)
                 {
-                    int dx = ModPos(sWgBounds.x - sx, 320);
-                    int dy = ModPos(sWgBounds.y - sy, 256);
+                    int dx = ModPos320(sWgBounds.x - sx);
+                    int dy = (sWgBounds.y - sy) & 255;
                     int spanX = (sWgBounds.z - 1) - sWgBounds.x;
                     int spanY = (sWgBounds.w - 1) - sWgBounds.y;
                     hitX = (dx < boxW + mosPadX) || (dx + spanX >= 320);
