@@ -46,6 +46,7 @@ struct LcdShaderParams
 bool Video_Init(void);
 void Video_PresentRgb555(const u16 *pixels, u32 width, u32 height);
 void Video_PresentPpuFrame(void);
+void Video_RequestSwapchainRecreate(void);
 void Video_Shutdown(void);
 
 void Video_CycleAspectMode(void);

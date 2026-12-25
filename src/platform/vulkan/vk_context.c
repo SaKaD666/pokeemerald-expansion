@@ -1838,6 +1838,12 @@ void Video_PresentRgb555(const u16 *pixels, u32 width, u32 height)
     sVk.currentFrame = (sVk.currentFrame + 1) % VK_FRAMES_IN_FLIGHT;
 }
 
+void Video_RequestSwapchainRecreate(void)
+{
+    if (sVk.initialized)
+        sVk.needsRecreate = true;
+}
+
 void Video_Shutdown(void)
 {
     if (sVk.device != VK_NULL_HANDLE)

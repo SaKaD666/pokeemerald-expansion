@@ -83,6 +83,13 @@ static void ProcessEvents(void)
     {
         if (event.type == SDL_QUIT)
             isRunning = false;
+        else if (event.type == SDL_WINDOWEVENT
+              && (event.window.event == SDL_WINDOWEVENT_FOCUS_LOST
+               || event.window.event == SDL_WINDOWEVENT_MINIMIZED))
+        {
+            sKeys = 0;
+            sTurbo = false;
+        }
         else if (event.type == SDL_KEYDOWN || event.type == SDL_KEYUP)
         {
 #ifdef VIDEO_BACKEND_VULKAN

@@ -41,6 +41,9 @@ static uint16_t sFrameBuffer[DISPLAY_WIDTH * DISPLAY_HEIGHT];
 static bool sVkInit = false;
 #endif
 static bool sAudioInit = false;
+static bool sAudioRunning = false;
+static AppletHookCookie sAppletHookCookie;
+static bool sAppletHookRegistered = false;
 static PadState sPad;
 static u16 sKeys = 0;
 static bool sTurbo = false;
@@ -137,12 +140,58 @@ static void ClearFramebuffers(void)
 }
 #endif
 
+static void OnAppletHook(AppletHookType hook, void *param)
+{
+    (void)param;
+    switch (hook)
+    {
+    case AppletHookType_OnFocusState:
+    {
+        AppletFocusState state = appletGetFocusState();
+        if (state != AppletFocusState_InFocus)
+        {
+            Platform_ForceFlushSave();
+            if (sAudioInit && sAudioRunning)
+            {
+                audoutStopAudioOut();
+                sAudioRunning = false;
+            }
+        }
+        else
+        {
+            if (sAudioInit && !sAudioRunning && R_SUCCEEDED(audoutStartAudioOut()))
+                sAudioRunning = true;
+        }
+        break;
+    }
+#ifdef VIDEO_BACKEND_VULKAN
+    case AppletHookType_OnOperationMode:
+        Video_RequestSwapchainRecreate();
+        break;
+#endif
+    case AppletHookType_OnExitRequest:
+        Platform_ForceFlushSave();
+        break;
+    default:
+        break;
+    }
+}
+
 static void SwitchShutdown(void)
 {
     Platform_ForceFlushSave();
+    if (sAppletHookRegistered)
+    {
+        appletUnhook(&sAppletHookCookie);
+        sAppletHookRegistered = false;
+    }
     if (sAudioInit)
     {
-        audoutStopAudioOut();
+        if (sAudioRunning)
+        {
+            audoutStopAudioOut();
+            sAudioRunning = false;
+        }
         audoutExit();
         sAudioInit = false;
     }
@@ -302,7 +351,7 @@ static s16 ClampFloatToS16(float sample)
 
 void Platform_QueueAudio(float *audioBuffer, s32 byteCount)
 {
-    if (!sAudioInit || audioBuffer == NULL || byteCount <= 0)
+    if (!sAudioInit || !sAudioRunning || audioBuffer == NULL || byteCount <= 0)
         return;
 
     AudioOutBuffer *released = NULL;
@@ -423,11 +472,20 @@ int main(int argc, char *argv[])
 
     if (buffersOk && R_SUCCEEDED(audoutInitialize()))
     {
+        sAudioInit = true;
         if (R_SUCCEEDED(audoutStartAudioOut()))
-            sAudioInit = true;
+        {
+            sAudioRunning = true;
+        }
         else
+        {
             audoutExit();
+            sAudioInit = false;
+        }
     }
+
+    appletHook(&sAppletHookCookie, OnAppletHook, NULL);
+    sAppletHookRegistered = true;
 
     AgbMain();
 
