@@ -139,6 +139,8 @@ void cgb_audio_generate(u16 samplesPerFrame){
         break;
     }
 
+    const float invSampleRate32 = 32.0f / (float)sampleRate;
+
     for (u16 i = 0; i < samplesPerFrame; i++, outBuffer+=2) {
         apuFrame += 512;
         if(apuFrame >= sampleRate){
@@ -196,9 +198,9 @@ void cgb_audio_generate(u16 samplesPerFrame){
             }
         }
         //Sound generation loop
-        soundChannelPos[0] += freqTable[REG_SOUND1CNT_X & 0x7FF] / (sampleRate / 32);
-        soundChannelPos[1] += freqTable[REG_SOUND2CNT_H & 0x7FF] / (sampleRate / 32);
-        soundChannelPos[2] += freqTable[REG_SOUND3CNT_X & 0x7FF] / (sampleRate / 32);
+        soundChannelPos[0] += freqTable[REG_SOUND1CNT_X & 0x7FF] * invSampleRate32;
+        soundChannelPos[1] += freqTable[REG_SOUND2CNT_H & 0x7FF] * invSampleRate32;
+        soundChannelPos[2] += freqTable[REG_SOUND3CNT_X & 0x7FF] * invSampleRate32;
         while(soundChannelPos[0] >= 32) soundChannelPos[0] -= 32;
         while(soundChannelPos[1] >= 32) soundChannelPos[1] -= 32;
         while(soundChannelPos[2] >= 32) soundChannelPos[2] -= 32;

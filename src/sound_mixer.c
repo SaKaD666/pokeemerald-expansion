@@ -233,7 +233,7 @@ static inline bool32 TickEnvelope(struct MixerSource *chan, struct WaveData2 *wa
 
 //__attribute__((target("thumb")))
 static inline void GenerateAudio(struct SoundMixerState *mixer, struct MixerSource *chan, struct WaveData2 *wav, float *outBuffer, u16 samplesPerFrame, float sampleRateReciprocal) {/*, [[[]]]) {*/
-    if (wav == NULL || chan->wav == NULL || chan->current == NULL) {
+    if (wav == NULL || chan->wav == NULL || chan->current == NULL || wav->size == 0 || chan->ct <= 0) {
         chan->status = 0;
         return;
     }
@@ -259,11 +259,20 @@ static inline void GenerateAudio(struct SoundMixerState *mixer, struct MixerSour
 #endif
     if (chan->type & 8) {
         for (u16 i = 0; i < samplesPerFrame; i++, outBuffer+=2) {
+            if (samplesLeftInWav <= 0) {
+                if (loopLen > 0) {
+                    samplesLeftInWav = loopLen;
+                    current = loopStart;
+                } else {
+                    chan->status = 0;
+                    return;
+                }
+            }
             sf8 c = *(current++);
             
             outBuffer[1] += (c * envR) / 32768.0f;
             outBuffer[0] += (c * envL) / 32768.0f;
-            if (--samplesLeftInWav == 0) {
+            if (--samplesLeftInWav <= 0) {
                 samplesLeftInWav = loopLen;
                 if (loopLen > 0) {
                     current = loopStart;
@@ -281,7 +290,7 @@ static inline void GenerateAudio(struct SoundMixerState *mixer, struct MixerSour
         float romSamplesPerOutputSample = chan->freq * sampleRateReciprocal;
 
         sf16 b = current[0];
-        sf16 m = current[1] - b;
+        sf16 m = (samplesLeftInWav > 1) ? (current[1] - b) : 0;
         current += 1;
         
         for (u16 i = 0; i < samplesPerFrame; i++, outBuffer+=2) {
@@ -427,7 +436,7 @@ void GeneratePokemonSampleAudio(struct SoundMixerState *mixer, struct MixerSourc
                     samplesLeftInWav -= newCoarsePos;
                     if (samplesLeftInWav <= 0) {
                         if (loopLen > 0) {
-                            current = (s8 *)((u8 *)chan->wav->data + chan->wav->loopStart);
+                            current = (s8 *)(uintptr_t)chan->wav->loopStart;
                             newCoarsePos = -samplesLeftInWav;
                             samplesLeftInWav += loopLen;
                             while (samplesLeftInWav <= 0) {

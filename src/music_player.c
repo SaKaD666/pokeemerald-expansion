@@ -772,6 +772,19 @@ void MP2K_event_mod(struct MP2KPlayerState *unused, struct MP2KTrack *track) {
     }
 }
 
+#ifdef PORTABLE
+static inline float SoftClipAudio(float x)
+{
+    const float knee = 0.85f;
+    const float ax = x < 0.0f ? -x : x;
+    if (ax <= knee)
+        return x;
+    const float over = ax - knee;
+    const float compressed = knee + (0.15f * over) / (0.15f + over);
+    return x < 0.0f ? -compressed : compressed;
+}
+#endif
+
 void m4aSoundVSync(void)
 {
 #ifdef PORTABLE
@@ -793,12 +806,7 @@ void m4aSoundVSync(void)
 
         for(u32 i = 0; i < samplesPerFrame; i++)
         {
-            float sample = m4aBuffer[i] + cgbBuffer[i];
-            if (sample > 1.0f)
-                sample = 1.0f;
-            else if (sample < -1.0f)
-                sample = -1.0f;
-            audioBuffer[i] = sample;
+            audioBuffer[i] = SoftClipAudio(m4aBuffer[i] + cgbBuffer[i]);
         }
 
         Platform_QueueAudio(audioBuffer, samplesPerFrame * sizeof(float));
