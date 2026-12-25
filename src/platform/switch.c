@@ -216,10 +216,12 @@ static void UpdateInput(void)
     u64 held = padGetButtons(&sPad);
 #ifdef VIDEO_BACKEND_VULKAN
     u64 down = padGetButtonsDown(&sPad);
-    if (down & HidNpadButton_ZL)
+    // Raccourcis Vulkan sans conflit avec R + Start (menu debug overworld)
+    if (down & HidNpadButton_StickL)
         Video_CycleAspectMode();
-    if (down & HidNpadButton_Y)
+    if (down & HidNpadButton_StickR)
         Video_ToggleLcdFilter();
+    // Note: aucun hook plateforme expose pour un raccourci Minus + Plus.
 #endif
     u16 mask = 0;
 
@@ -227,6 +229,16 @@ static void UpdateInput(void)
         mask |= A_BUTTON;
     if (held & HidNpadButton_B)
         mask |= B_BUTTON;
+#ifdef PORTABLE
+    // Autofire : 1 frame ON / 3 frames OFF
+    if ((sTurboFrame & 3) == 0)
+    {
+        if (held & HidNpadButton_X)
+            mask |= A_BUTTON;
+        if (held & HidNpadButton_Y)
+            mask |= B_BUTTON;
+    }
+#endif
     if (held & HidNpadButton_Plus)
         mask |= START_BUTTON;
     if (held & HidNpadButton_Minus)
@@ -235,16 +247,16 @@ static void UpdateInput(void)
         mask |= L_BUTTON;
     if (held & HidNpadButton_R)
         mask |= R_BUTTON;
-    if (held & (HidNpadButton_Up | HidNpadButton_StickLUp))
+    if (held & (HidNpadButton_Up | HidNpadButton_StickLUp | HidNpadButton_StickRUp))
         mask |= DPAD_UP;
-    if (held & (HidNpadButton_Down | HidNpadButton_StickLDown))
+    if (held & (HidNpadButton_Down | HidNpadButton_StickLDown | HidNpadButton_StickRDown))
         mask |= DPAD_DOWN;
-    if (held & (HidNpadButton_Left | HidNpadButton_StickLLeft))
+    if (held & (HidNpadButton_Left | HidNpadButton_StickLLeft | HidNpadButton_StickRLeft))
         mask |= DPAD_LEFT;
-    if (held & (HidNpadButton_Right | HidNpadButton_StickLRight))
+    if (held & (HidNpadButton_Right | HidNpadButton_StickLRight | HidNpadButton_StickRRight))
         mask |= DPAD_RIGHT;
 
-    sTurbo = (held & HidNpadButton_ZR) != 0;
+    sTurbo = (held & (HidNpadButton_ZL | HidNpadButton_ZR)) != 0;
     sKeys = mask;
 }
 
