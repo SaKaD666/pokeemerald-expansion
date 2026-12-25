@@ -1688,17 +1688,20 @@ static void DebugTask_HandleMenuInput_General(u8 taskId)
 {
     const struct DebugMenuOption *options = Debug_GetCurrentCallbackMenu();
     u32 input = ListMenu_ProcessInput(gTasks[taskId].tMenuTaskId);
-    struct DebugMenuOption option = options[input];
 
     if (JOY_NEW(A_BUTTON))
     {
-        PlaySE(SE_SELECT);
-        if (option.action != NULL)
+        if (options != NULL && (s32)input >= 0)
         {
-            if (option.actionParams  != NULL)
-                 ((DebugFuncWithParams)option.action)(taskId, option.actionParams);
-            else
-                ((DebugFunc)option.action)(taskId);
+            struct DebugMenuOption option = options[input];
+            PlaySE(SE_SELECT);
+            if (option.action != NULL)
+            {
+                if (option.actionParams != NULL)
+                    ((DebugFuncWithParams)option.action)(taskId, option.actionParams);
+                else
+                    ((DebugFunc)option.action)(taskId);
+            }
         }
     }
     else if (JOY_NEW(B_BUTTON))
@@ -3648,6 +3651,8 @@ static void DebugAction_TimeMenu_ChangeTimeOfDay(u8 taskId)
 static void DebugAction_TimeMenu_ChangeWeekdays(u8 taskId)
 {
     u32 input = ListMenu_ProcessInput(gTasks[taskId].tMenuTaskId);
+    if ((s32)input < 0)
+        return;
     struct SiiRtcInfo *rtc = FakeRtc_GetCurrentTime();
     u32 daysToAdd = 0;
 
@@ -4039,6 +4044,8 @@ static const u32 gDebugFollowerNPCGraphics[] =
 static void DebugAction_CreateFollowerNPC(u8 taskId)
 {
     u32 input = ListMenu_ProcessInput(gTasks[taskId].tMenuTaskId);
+    if ((s32)input < 0 || input >= ARRAY_COUNT(gDebugFollowerNPCGraphics))
+        return;
     u32 gfx = gDebugFollowerNPCGraphics[input];
 
     DestroyFollowerNPC();
