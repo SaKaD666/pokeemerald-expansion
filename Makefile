@@ -203,11 +203,11 @@ ifeq ($(PORTABLE),1)
 GAS_I386_SED := sed -E -e 's/^@.*$$//g' -e 's/([^\\])@.*$$/\1/g' -e 's/(^|[[:space:]])\.align[[:space:]]+([0-9]+)[[:space:]]*,[[:space:]]*([^[:space:]@]+)/\1.p2align \2, \3/g' -e 's/(^|[[:space:]])\.align[[:space:]]+([0-9]+)/\1.p2align \2/g' -e 's/(^|[^[:alnum:]_.])\.word([^[:alnum:]_]|$$)/\1.long\2/g' -e 's/(^|[^[:alnum:]_.])\.hword([^[:alnum:]_]|$$)/\1.short\2/g' -e 's/(^|[^[:alnum:]_.])\.4byte([^[:alnum:]_]|$$)/\1.int\2/g' -e 's/(^|[^[:alnum:]_.])\.2byte([^[:alnum:]_]|$$)/\1.short\2/g' -e 's/,[[:space:]]*%progbits//g'
 ifeq ($(TARGET_OS),SWITCH)
 ASFLAGS := --defsym MODERN=1 --defsym PORTABLE=1 --defsym UBFIX=1 --defsym VER_64BIT=1 --defsym $(GAME_VERSION)=1
-PORTABLE_COMPOUND_SED := sed -E 's/,%progbits,([0-9]+) *@/,%progbits,\1 \/\//g'
+PORTABLE_COMPOUND_SED := sed -E -e 's/,%progbits,([0-9]+) *@/,%progbits,\1 \/\//g' -e 's/__attribute__\(\(section\("\.rodata\.compound_string\./__attribute__((aligned(1), section(".rodata.compound_string./g'
 GAS_AARCH64_SED := sed -E -e 's/^@.*$$//g' -e 's/([^\\])@.*$$/\1/g' -e 's/(^|[[:space:]])\.align[[:space:]]+([0-9]+)[[:space:]]*,[[:space:]]*([^[:space:]@]+)/\1.p2align \2, \3/g' -e 's/(^|[[:space:]])\.align[[:space:]]+([0-9]+)/\1.p2align \2/g' -e 's/(^|[^[:alnum:]_.])\.word([^[:alnum:]_]|$$)/\1.long\2/g' -e 's/(^|[^[:alnum:]_.])\.hword([^[:alnum:]_]|$$)/\1.short\2/g' -e 's/(^|[^[:alnum:]_.])\.4byte([^[:alnum:]_]|$$)/\1.int\2/g' -e 's/(^|[^[:alnum:]_.])\.2byte([^[:alnum:]_]|$$)/\1.short\2/g' -e 's/(^|[[:space:]])\.section[[:space:]]+\.rodata([[:space:]]*$$|,[[:space:]]*"a"(,[[:space:]]*%progbits)?)/\1.section .data.rel.ro,"aw",%progbits/g'
 GAS_I386_SED := $(GAS_AARCH64_SED)
 else
-PORTABLE_COMPOUND_SED := sed -E 's/,%progbits,([0-9]+) *@/,%progbits,\1 \#/g'
+PORTABLE_COMPOUND_SED := sed -E -e 's/,%progbits,([0-9]+) *@/,%progbits,\1 \#/g' -e 's/__attribute__\(\(section\("\.rodata\.compound_string\./__attribute__((aligned(1), section(".rodata.compound_string./g'
 ASFLAGS := --$(BIT_WIDTH) --divide --defsym MODERN=1 --defsym PORTABLE=1 --defsym UBFIX=1 --defsym VER_64BIT=$(IS64BIT) --defsym $(GAME_VERSION)=1
 endif
 else
