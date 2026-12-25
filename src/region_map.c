@@ -336,6 +336,7 @@ const struct RegionMapInfo gRegionMapInfos[] =
         .regionMapPalette = sRegionMapBg_Pal,
         .regionMapGfx = sRegionMapBg_GfxLZ,
         .regionMapTilemap = sRegionMapBg_TilemapLZ,
+        .regionMapPaletteSize = sizeof(sRegionMapBg_Pal),
     },
     [REGION_MAP_KANTO]    =
     {
@@ -346,6 +347,7 @@ const struct RegionMapInfo gRegionMapInfos[] =
         .regionMapPalette = sRegionMapKanto_Pal,
         .regionMapGfx = sRegionMapKanto_Gfx,
         .regionMapTilemap = sRegionMapKanto_Tilemap,
+        .regionMapPaletteSize = sizeof(sRegionMapKanto_Pal),
     },
     [REGION_MAP_SEVII123] =
     {
@@ -356,6 +358,7 @@ const struct RegionMapInfo gRegionMapInfos[] =
         .regionMapPalette = sRegionMapSevii123_Pal,
         .regionMapGfx = sRegionMapSevii123_Gfx,
         .regionMapTilemap = sRegionMapSevii123_Tilemap,
+        .regionMapPaletteSize = sizeof(sRegionMapSevii123_Pal),
     },
     [REGION_MAP_SEVII45]  =
     {
@@ -366,6 +369,7 @@ const struct RegionMapInfo gRegionMapInfos[] =
         .regionMapPalette = sRegionMapSevii45_Pal,
         .regionMapGfx = sRegionMapSevii45_Gfx,
         .regionMapTilemap = sRegionMapSevii45_Tilemap,
+        .regionMapPaletteSize = sizeof(sRegionMapSevii45_Pal),
     },
     [REGION_MAP_SEVII67]  =
     {
@@ -376,6 +380,7 @@ const struct RegionMapInfo gRegionMapInfos[] =
         .regionMapPalette = sRegionMapSevii67_Pal,
         .regionMapGfx = sRegionMapSevii67_Gfx,
         .regionMapTilemap = sRegionMapSevii67_Tilemap,
+        .regionMapPaletteSize = sizeof(sRegionMapSevii67_Pal),
     },
 };
 
@@ -762,7 +767,7 @@ bool8 LoadRegionMapGfx(void)
     case 2:
         regionMapType = GetRegionMapType(gMapHeader.regionMapSectionId);
         if (!FreeTempTileDataBuffersIfPossible())
-            LoadPalette(gRegionMapInfos[regionMapType].regionMapPalette, BG_PLTT_ID(7), 3 * PLTT_SIZE_4BPP);
+            LoadPalette(gRegionMapInfos[regionMapType].regionMapPalette, BG_PLTT_ID(7), gRegionMapInfos[regionMapType].regionMapPaletteSize);
         break;
     case 3:
         DecompressDataWithHeaderWram(sRegionMapCursorSmallGfxLZ, sRegionMap->cursorSmallImage);
