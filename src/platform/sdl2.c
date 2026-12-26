@@ -14,6 +14,9 @@
 #include "platform/framedraw.h"
 #include "cgb_audio.h"
 
+#define SDL_AUDIO_SAMPLE_RATE      42060
+#define SDL_AUDIO_MAX_QUEUED_BYTES 32768
+
 static SDL_Window *sdlWindow;
 #ifndef VIDEO_BACKEND_VULKAN
 static SDL_Renderer *sdlRenderer;
@@ -23,7 +26,7 @@ static u16 sKeys;
 static bool isRunning = true;
 static bool sTurbo = false;
 static u32 sTurboFrame;
-static Uint64 sLastVBlankPerf = 0;
+static Uint64 sNextVBlankPerf = 0;
 static SDL_AudioDeviceID sAudioDevice;
 static bool sShutdownDone = false;
 
@@ -225,31 +228,31 @@ void VBlankIntrWait(void)
 
     if (sTurbo)
     {
-        sLastVBlankPerf = 0;
+        sNextVBlankPerf = 0;
     }
     else
     {
         Uint64 freq = SDL_GetPerformanceFrequency();
         Uint64 targetTicks = freq / 60;
         Uint64 now = SDL_GetPerformanceCounter();
-        if (sLastVBlankPerf != 0 && now >= sLastVBlankPerf)
+        if (sNextVBlankPerf == 0 || now >= sNextVBlankPerf)
         {
-            Uint64 elapsed = now - sLastVBlankPerf;
-            if (elapsed < targetTicks)
-            {
-                double remainingMs = ((double)(targetTicks - elapsed) * 1000.0) / (double)freq;
-                if (remainingMs > 1.5)
-                    SDL_Delay((Uint32)(remainingMs - 1.0));
-            }
+            sNextVBlankPerf = now + targetTicks;
         }
-        sLastVBlankPerf = SDL_GetPerformanceCounter();
+        else
+        {
+            double remainingMs = ((double)(sNextVBlankPerf - now) * 1000.0) / (double)freq;
+            if (remainingMs > 1.5)
+                SDL_Delay((Uint32)(remainingMs - 1.0));
+            sNextVBlankPerf += targetTicks;
+        }
     }
     Platform_FlushSaveIfDirty();
 }
 
 void Platform_QueueAudio(float *audioBuffer, s32 byteCount)
 {
-    if (sAudioDevice != 0 && SDL_GetQueuedAudioSize(sAudioDevice) < 32768)
+    if (sAudioDevice != 0 && SDL_GetQueuedAudioSize(sAudioDevice) < SDL_AUDIO_MAX_QUEUED_BYTES)
         SDL_QueueAudio(sAudioDevice, audioBuffer, byteCount);
 }
 
@@ -318,7 +321,7 @@ int main(void)
 
     SDL_AudioSpec want, have;
     SDL_zero(want);
-    want.freq = 42048;
+    want.freq = SDL_AUDIO_SAMPLE_RATE;
     want.format = AUDIO_F32;
     want.channels = 2;
     want.samples = 512;

@@ -26,7 +26,7 @@
 #define SWITCH_OFFSET_X       ((SWITCH_FB_WIDTH - DISPLAY_WIDTH * SWITCH_SCALE) / 2)
 #define SWITCH_OFFSET_Y       ((SWITCH_FB_HEIGHT - DISPLAY_HEIGHT * SWITCH_SCALE) / 2)
 
-#define SWITCH_AUDIO_IN_RATE  42048.0f
+#define SWITCH_AUDIO_IN_RATE  42060.0f
 #define SWITCH_AUDIO_OUT_RATE 48000.0f
 #define AUDIO_BUF_COUNT       4
 #define AUDIO_BUF_SIZE        0x1000
@@ -534,7 +534,7 @@ int main(int argc, char *argv[])
     padConfigureInput(1, HidNpadStyleSet_NpadStandard);
     padInitializeDefault(&sPad);
 
-    cgb_audio_init(42048);
+    cgb_audio_init((u32)SWITCH_AUDIO_IN_RATE);
     bool buffersOk = true;
     for (u32 i = 0; i < AUDIO_BUF_COUNT; i++)
     {

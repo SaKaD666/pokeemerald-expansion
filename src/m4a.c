@@ -138,8 +138,8 @@ void m4aSoundInit(void)
     mixer->masterVol = 15;
     mixer->framesPerDmaCycle = 1;
     mixer->samplesPerFrame = 701;
-    mixer->sampleRate = 42048;
-    mixer->sampleRateReciprocal = 1.0f / 42048.0f;
+    mixer->sampleRate = 42060;
+    mixer->sampleRateReciprocal = 1.0f / 42060.0f;
     mixer->cgbChans = (struct MixerSource *)gCgbChans;
     mixer->firstPlayerFunc = (void (*)(void *))MP2KPlayerMain;
     mixer->firstPlayer = gSoundInfo.musicPlayerHead;
