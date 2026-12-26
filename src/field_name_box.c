@@ -188,7 +188,7 @@ void SetSpeaker(struct ScriptContext *ctx)
     if (arg < SP_NAME_COUNT)
         speaker = gSpeakerNamesTable[arg];
 #ifdef PORTABLE
-    else
+    else if (arg >= 0x10000u)
         speaker = (const u8 *)arg;
 #else
     else if (arg >= ROM_START && arg < ROM_END)

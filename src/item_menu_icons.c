@@ -573,7 +573,7 @@ static struct BerryDynamicGfx *LoadBerryGfx(u8 berryId)
 }
 
 #ifdef VER_64BIT
-static void *sBerryIconGfxPtrs[MAX_SPRITES];
+static void *sBerryIconGfxPtrs[MAX_SPRITES + 1];
 #endif
 
 static u32 CreateBerrySprite(const struct SpriteTemplate *sprTemplate, u32 berryId, s32 x, s32 y)
@@ -591,7 +591,8 @@ static u32 CreateBerrySprite(const struct SpriteTemplate *sprTemplate, u32 berry
 
     spriteId = CreateSprite(&newSprTemplate, x, y, 0);
 #ifdef VER_64BIT
-    sBerryIconGfxPtrs[spriteId] = dynamicGfx;
+    if (spriteId < ARRAY_COUNT(sBerryIconGfxPtrs))
+        sBerryIconGfxPtrs[spriteId] = dynamicGfx;
 #else
     StoreWordInTwoHalfwords((u16 *) &gSprites[spriteId].data[BERRY_ICON_GFX_PTR_DATA_ID], (u32) dynamicGfx);
 #endif
@@ -621,9 +622,15 @@ void DestroyBerryIconSprite(u32 spriteId, u32 berryId, bool32 freePal)
 void DestroyBerryIconSpritePtr(struct Sprite *sprite, u32 berryId, bool32 freePal)
 {
 #ifdef VER_64BIT
-    u32 spriteId = sprite - gSprites;
-    Free(sBerryIconGfxPtrs[spriteId]);
-    sBerryIconGfxPtrs[spriteId] = NULL;
+    if (sprite >= gSprites && (size_t)(sprite - gSprites) < ARRAY_COUNT(sBerryIconGfxPtrs))
+    {
+        size_t spriteId = (size_t)(sprite - gSprites);
+        if (sBerryIconGfxPtrs[spriteId] != NULL)
+        {
+            Free(sBerryIconGfxPtrs[spriteId]);
+            sBerryIconGfxPtrs[spriteId] = NULL;
+        }
+    }
 #else
     u32 gfxBuffer;
 

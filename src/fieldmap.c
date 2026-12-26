@@ -619,13 +619,24 @@ void FieldMap_GetExtendedMetatileAt(s32 x, s32 y,
     else if (!TryLookupConnectionMetatile(&gMapHeader, lx, ly, 0, &metatileId, &srcLayout))
     {
         srcLayout = curLayout;
-        if (curLayout->isFrlg)
+        if (curLayout->border == NULL)
+        {
+            metatileId = 0;
+        }
+        else if (curLayout->isFrlg)
         {
             s32 bw = curLayout->borderWidth;
             s32 bh = curLayout->borderHeight;
-            s32 xprime = (((x - MAP_OFFSET) % bw) + bw) % bw;
-            s32 yprime = (((y - MAP_OFFSET) % bh) + bh) % bh;
-            metatileId = curLayout->border[xprime + yprime * bw] & MAPGRID_METATILE_ID_MASK;
+            if (bw > 0 && bh > 0)
+            {
+                s32 xprime = (((x - MAP_OFFSET) % bw) + bw) % bw;
+                s32 yprime = (((y - MAP_OFFSET) % bh) + bh) % bh;
+                metatileId = curLayout->border[xprime + yprime * bw] & MAPGRID_METATILE_ID_MASK;
+            }
+            else
+            {
+                metatileId = 0;
+            }
         }
         else
         {

@@ -438,6 +438,68 @@ static inline void CopyFuncToIwram(void *funcBuffer, const void *funcStartAddres
 //  from the y and k values for the current state and add the value read from the next k bits in the bitstream
 ARM_FUNC __attribute__((flatten, noinline, no_reorder)) __attribute__((optimize("-O3"))) static void DecodeLOtANSLoop(const u32 *data, u32 *ykTable, u8 *resultVec, u8 *resultVecEnd)
 {
+#ifdef PORTABLE
+    u32 currBits;
+    u32 bitIndex;
+    u16 *resultVec_u16 = (u16 *) resultVec;
+
+    if (resultVec_u16 >= (u16 *) resultVecEnd)
+    {
+        sDataPtr = data;
+        return;
+    }
+
+    if (sBitIndex == 0)
+    {
+        currBits = 0;
+        bitIndex = 32;
+    }
+    else
+    {
+        currBits = *data++;
+        bitIndex = sBitIndex;
+    }
+
+    do
+    {
+        u32 symbol = 0;
+        for (u32 currNibble = 0; currNibble < 4; currNibble++)
+        {
+            u32 ykVals = ykTable[sCurrState];
+            symbol |= TABLE_READ_SYMBOL(ykVals) << (currNibble * 4);
+            u32 currK = TABLE_READ_K(ykVals);
+            sCurrState = TABLE_READ_Y(ykVals);
+            if (currK != 0)
+            {
+                if (bitIndex == 32)
+                {
+                    currBits = *data++;
+                    bitIndex = 0;
+                }
+                sCurrState += (currBits >> bitIndex) & TABLE_READ_MASK(ykVals);
+                bitIndex += currK;
+                if (bitIndex > 32)
+                {
+                    currBits = *data++;
+                    bitIndex -= 32;
+                    sCurrState += (currBits & ((1u << bitIndex) - 1)) << (currK - bitIndex);
+                }
+            }
+        }
+        *resultVec_u16++ = symbol;
+    } while (resultVec_u16 < (u16 *) resultVecEnd);
+
+    if (bitIndex == 32)
+    {
+        sBitIndex = 0;
+        sDataPtr = data;
+    }
+    else
+    {
+        sBitIndex = bitIndex;
+        sDataPtr = data - 1;
+    }
+#else
     u32 currBits = *data++;
     u32 bitIndex = sBitIndex;
     u16 *resultVec_u16 = (u16 *) resultVec;
@@ -508,6 +570,7 @@ LOOP_STORE:
 
     sBitIndex = bitIndex;
     sDataPtr = data - 1;
+#endif
 }
 
 #ifndef PORTABLE
@@ -525,29 +588,64 @@ static void DecodeLOtANS(const u32 *data, const u32 *pFreqs, u8 *resultVec, u32 
     BuildDecompressionTable(pFreqs, sWorkingYkTable);
 
     u32 remainingCount = count % 2;
-    DecodeLOtANSLoop(data, sWorkingYkTable, resultVec, &resultVec[count - remainingCount]);
+    if (count >= 2)
+        DecodeLOtANSLoop(data, sWorkingYkTable, resultVec, &resultVec[count - remainingCount]);
+    else
+        sDataPtr = data;
 
     if (remainingCount)
     {
-        u32 currBits = *sDataPtr;
+        const u32 *curData = sDataPtr;
+        u32 currBits;
+        u32 bitIndex;
         u32 symbol = 0;
+
+        if (sBitIndex == 0)
+        {
+            currBits = 0;
+            bitIndex = 32;
+        }
+        else
+        {
+            currBits = *curData++;
+            bitIndex = sBitIndex;
+        }
+
         for (u32 currNibble = 0; currNibble < 2; currNibble++)
         {
             u32 ykVals = sWorkingYkTable[sCurrState];
-            symbol |= TABLE_READ_SYMBOL(ykVals) << (currNibble*4);
+            symbol |= TABLE_READ_SYMBOL(ykVals) << (currNibble * 4);
             u32 currK = TABLE_READ_K(ykVals);
             sCurrState = TABLE_READ_Y(ykVals);
-            sCurrState += (currBits >> sBitIndex) & TABLE_READ_MASK(ykVals);
-            sBitIndex += currK;
-            if (sBitIndex >= 32)
+            if (currK != 0)
             {
-                currBits = *(++sDataPtr);
-                sBitIndex -= 32;
-                if (sBitIndex != 0)
-                    sCurrState += (currBits & ((1u << sBitIndex) - 1)) << (currK - sBitIndex);
+                if (bitIndex == 32)
+                {
+                    currBits = *curData++;
+                    bitIndex = 0;
+                }
+                sCurrState += (currBits >> bitIndex) & TABLE_READ_MASK(ykVals);
+                bitIndex += currK;
+                if (bitIndex > 32)
+                {
+                    currBits = *curData++;
+                    bitIndex -= 32;
+                    sCurrState += (currBits & ((1u << bitIndex) - 1)) << (currK - bitIndex);
+                }
             }
         }
         resultVec[count - remainingCount] = symbol;
+
+        if (bitIndex == 32)
+        {
+            sBitIndex = 0;
+            sDataPtr = curData;
+        }
+        else
+        {
+            sBitIndex = bitIndex;
+            sDataPtr = curData - 1;
+        }
     }
 #else
     BuildDecompressionTable(pFreqs, sWorkingYkTable);

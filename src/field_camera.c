@@ -363,7 +363,7 @@ bool8 FieldCamera_FillExtendedTilemaps(u16 *outBg1, u16 *outBg2, u16 *outBg3,
                 }
 
                 srcNumPrimary = GetNumMetatilesInPrimary(tileLayout);
-                if (metatileId > NUM_METATILES_TOTAL)
+                if (metatileId >= NUM_METATILES_TOTAL)
                     metatileId = 0;
                 if (metatileId < srcNumPrimary)
                 {
