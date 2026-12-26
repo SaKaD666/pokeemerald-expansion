@@ -2049,6 +2049,10 @@ static void VBlankCB_FlyMap(void)
 static void CB2_FlyMap(void)
 {
     sFlyMap->callback();
+#ifdef PORTABLE
+    if (sFlyMap == NULL)
+        return;
+#endif
     AnimateSprites();
     BuildOamBuffer();
     DoScheduledBgTilemapCopiesToVram();
@@ -2409,6 +2413,10 @@ static void TryCreateRedOutlineFlyDestIcons(void)
 // Flickers fly destination icon color (by hiding the fly icon sprite) if the cursor is currently on it
 static void SpriteCB_FlyDestIcon(struct Sprite *sprite)
 {
+#ifdef PORTABLE
+    if (sFlyMap == NULL)
+        return;
+#endif
     if (sFlyMap->regionMap.mapSecId == sprite->sIconMapSec)
     {
         if (++sprite->sFlickerTimer > 16)
