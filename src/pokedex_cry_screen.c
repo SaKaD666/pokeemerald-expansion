@@ -349,6 +349,49 @@ static void PlayCryScreenCry(enum Species species)
     sDexCryScreen->cryState = 1;
 }
 
+#ifdef PORTABLE
+static void BufferCryWaveformSegment(void)
+{
+    u8 i;
+    s32 samplesPerFrame = gSoundInfo.pcmSamplesPerVBlank;
+    s32 chunk;
+    s32 maxChunks;
+    const float *baseBuffer;
+
+    if (samplesPerFrame <= 0)
+        return;
+
+    chunk = (gPcmDmaCounter < 2) ? 0 : (gSoundInfo.pcmDmaPeriod + 1 - gPcmDmaCounter);
+    if (chunk < 0)
+        chunk = 0;
+    maxChunks = PCM_DMA_BUF_SIZE / samplesPerFrame;
+    if (maxChunks > 0 && chunk >= maxChunks)
+        chunk = maxChunks - 1;
+
+    baseBuffer = gSoundInfo.pcmBuffer + chunk * samplesPerFrame * 2;
+
+    // 2 samples @ 13379 Hz (GBA) ~= 6 samples @ 42060 Hz (PORTABLE)
+    for (i = 0; i < ARRAY_COUNT(sDexCryScreen->cryWaveformBuffer); i++)
+    {
+        s32 frameIdx = i * 6;
+        float sample;
+        float scaled;
+
+        if (frameIdx >= samplesPerFrame)
+            frameIdx = samplesPerFrame - 1;
+
+        sample = 0.5f * (baseBuffer[frameIdx * 2] + baseBuffer[frameIdx * 2 + 1]);
+        // Gain visuel equivalent au * 2 GBA, borne a [-127, 127] (evite le wrap -128 -> y=55)
+        scaled = sample * 254.0f;
+        if (scaled > 127.0f)
+            scaled = 127.0f;
+        else if (scaled < -127.0f)
+            scaled = -127.0f;
+
+        sDexCryScreen->cryWaveformBuffer[i] = (u8)(s8)scaled;
+    }
+}
+#else
 static void BufferCryWaveformSegment(void)
 {
     u8 i;
@@ -356,20 +399,15 @@ static void BufferCryWaveformSegment(void)
     s8 *buffer;
 
     if (gPcmDmaCounter < 2)
-#ifdef PORTABLE
-        baseBuffer = (s8 *)gSoundInfo.pcmBuffer;
-    else
-        baseBuffer = (s8 *)gSoundInfo.pcmBuffer + (gSoundInfo.pcmDmaPeriod + 1 - gPcmDmaCounter) * gSoundInfo.pcmSamplesPerVBlank;
-#else
         baseBuffer = gSoundInfo.pcmBuffer;
     else
         baseBuffer = gSoundInfo.pcmBuffer + (gSoundInfo.pcmDmaPeriod + 1 - gPcmDmaCounter) * gSoundInfo.pcmSamplesPerVBlank;
-#endif
 
     buffer = baseBuffer + PCM_DMA_BUF_SIZE;
     for (i = 0; i < ARRAY_COUNT(sDexCryScreen->cryWaveformBuffer); i++)
         sDexCryScreen->cryWaveformBuffer[i] = buffer[i * 2] * 2;
 }
+#endif
 
 static void DrawWaveformFlatline(void)
 {
