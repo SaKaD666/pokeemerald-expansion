@@ -12,6 +12,7 @@
 #include "platform/audio_config.h"
 #include "platform/audio/hq_mixer.h"
 #include "platform/audio/hq_reverb.h"
+#include "platform/audio/hq_bank.h"
 
 _Static_assert(sizeof(struct MixerSource) == sizeof(struct SoundChannel),
                "MixerSource / SoundChannel layout mismatch");
@@ -27,9 +28,33 @@ _Static_assert(offsetof(struct SoundMixerState, outBuffer) == offsetof(struct So
 struct HqChannelState
 {
     bool8 hasLooped;
+    const struct HqMapEntry *mapEntry;
+    const struct HqZoneEntry *zone;
+    const u8 *sampleBytes;
+    u32 decodedIdx;
+    u32 curIdx;
+    s16 adpcmPred;
+    s8 adpcmStepIdx;
+    s16 ring[4];
 };
 
 static struct HqChannelState sHqChans[MAX_SAMPLE_CHANNELS];
+
+static inline void ResetHqChan(struct HqChannelState *hqChan)
+{
+    hqChan->hasLooped = FALSE;
+    hqChan->mapEntry = NULL;
+    hqChan->zone = NULL;
+    hqChan->sampleBytes = NULL;
+    hqChan->decodedIdx = 0;
+    hqChan->curIdx = 0;
+    hqChan->adpcmPred = 0;
+    hqChan->adpcmStepIdx = 0;
+    hqChan->ring[0] = 0;
+    hqChan->ring[1] = 0;
+    hqChan->ring[2] = 0;
+    hqChan->ring[3] = 0;
+}
 
 static inline float Hermite4(float t, float y0, float y1, float y2, float y3)
 {
@@ -56,6 +81,163 @@ static inline s32 PrevSampleIndex(s32 idx, u32 wavSize, u32 loopStart, s32 loopL
     return (idx > 0) ? (idx - 1) : 0;
 }
 
+static inline s16 FetchNextHqDecodedSample(struct HqChannelState *hqChan)
+{
+    const struct HqZoneEntry *zone = hqChan->zone;
+    const u32 length = zone->lengthFrames;
+    const bool32 looped = (zone->flags & HQ_ZONE_FLAG_LOOP) && (zone->loopEnd > zone->loopStart) && (zone->loopEnd <= length);
+
+    if (looped && hqChan->decodedIdx >= zone->loopEnd)
+    {
+        hqChan->decodedIdx = zone->loopStart;
+        hqChan->adpcmPred = zone->loopPred;
+        hqChan->adpcmStepIdx = (s8)zone->loopStepIdx;
+    }
+
+    if (hqChan->decodedIdx >= length)
+        return hqChan->ring[3];
+
+    s16 sample;
+    if (zone->flags & HQ_ZONE_FLAG_ADPCM)
+    {
+        u32 idx = hqChan->decodedIdx;
+        u8 byte = hqChan->sampleBytes[idx >> 1];
+        u8 nibble = (idx & 1u) ? (byte >> 4) : (byte & 0x0Fu);
+        sample = HqBank_DecodeImaAdpcmNibble(nibble, &hqChan->adpcmPred, &hqChan->adpcmStepIdx);
+    }
+    else
+    {
+        const s16 *pcm = (const s16 *)hqChan->sampleBytes;
+        sample = pcm[hqChan->decodedIdx];
+    }
+
+    hqChan->decodedIdx++;
+    return sample;
+}
+
+static void ArmHqChannel(struct MixerSource *chan, struct HqChannelState *hqChan)
+{
+    // Skip Pokemon cries (BDPCM/reverse) and non-zero start offsets (keep native GBA fallback)
+    if ((chan->type & 0x30) != 0 || chan->ct != 0 || chan->wav == NULL)
+        return;
+
+    const struct HqMapEntry *entry = HqBank_LookupWave(chan->wav);
+    if (entry == NULL)
+        return;
+
+    u8 lookupKey;
+    if (entry->flags & HQ_MAP_FLAG_DRUM)
+    {
+        lookupKey = entry->drumKey;
+    }
+    else
+    {
+        s32 k = (s32)chan->key;
+        if (chan->track != NULL)
+            k += chan->track->keyShiftCalculated;
+        if (k < 0)
+            k = 0;
+        else if (k > 127)
+            k = 127;
+        lookupKey = (u8)k;
+    }
+
+    const struct HqZoneEntry *zone = HqBank_SelectZone(entry->presetIndex, lookupKey, chan->velocity);
+    if (zone == NULL || zone->lengthFrames == 0)
+        return;
+
+    const u8 *sampleBytes = HqBank_GetSampleData(zone);
+    if (sampleBytes == NULL)
+        return;
+
+    hqChan->mapEntry = entry;
+    hqChan->zone = zone;
+    hqChan->sampleBytes = sampleBytes;
+    hqChan->decodedIdx = 0;
+    hqChan->curIdx = 0;
+    hqChan->adpcmPred = 0;
+    hqChan->adpcmStepIdx = 0;
+
+    s16 s0 = FetchNextHqDecodedSample(hqChan);
+    s16 s1 = FetchNextHqDecodedSample(hqChan);
+    s16 s2 = FetchNextHqDecodedSample(hqChan);
+    hqChan->ring[0] = s0;
+    hqChan->ring[1] = s0;
+    hqChan->ring[2] = s1;
+    hqChan->ring[3] = s2;
+}
+
+static void GenerateHqAudio(struct MixerSource *chan, struct HqChannelState *hqChan, struct WaveData2 *wav, float *outBuffer, u16 samplesPerFrame, float sampleRateReciprocal, signed envR, signed envL)
+{
+    const struct HqMapEntry *entry = hqChan->mapEntry;
+    const struct HqZoneEntry *zone = hqChan->zone;
+    const u32 length = zone->lengthFrames;
+    const bool32 looped = (zone->flags & HQ_ZONE_FLAG_LOOP) && (zone->loopEnd > zone->loopStart) && (zone->loopEnd <= length);
+
+    // Normalize 16-bit HQ sample [-32768..32767] to match 8-bit GBA [-128..127] / 32768.0f parity.
+    const float zoneGain = zone->gain * entry->gain;
+    const float gainR = ((float)envR * zoneGain) / (32768.0f * 256.0f);
+    const float gainL = ((float)envL * zoneGain) / (32768.0f * 256.0f);
+
+    float stepRate;
+    if ((entry->flags & HQ_MAP_FLAG_DRUM) && (chan->type & 8))
+    {
+        stepRate = zone->pitchScaleAtC4 * entry->pitchScale * sampleRateReciprocal;
+    }
+    else
+    {
+        float ratioFromC4 = (wav->freq != 0) ? (((float)chan->freq * 1024.0f) / (float)wav->freq) : 1.0f;
+        stepRate = ratioFromC4 * zone->pitchScaleAtC4 * entry->pitchScale * sampleRateReciprocal;
+    }
+
+    float finePos = chan->fw;
+
+    for (u16 i = 0; i < samplesPerFrame; i++, outBuffer += 2)
+    {
+        float sample = Hermite4(
+            finePos,
+            (float)hqChan->ring[0],
+            (float)hqChan->ring[1],
+            (float)hqChan->ring[2],
+            (float)hqChan->ring[3]);
+
+        outBuffer[1] += sample * gainR;
+        outBuffer[0] += sample * gainL;
+
+        finePos += stepRate;
+        u32 step = (u32)finePos;
+        if (step != 0)
+        {
+            finePos -= (float)step;
+            for (u32 s = 0; s < step; s++)
+            {
+                hqChan->curIdx++;
+                if (looped)
+                {
+                    if (hqChan->curIdx >= zone->loopEnd)
+                    {
+                        hqChan->curIdx = zone->loopStart;
+                        hqChan->hasLooped = TRUE;
+                    }
+                }
+                else if (hqChan->curIdx >= length)
+                {
+                    chan->status = 0;
+                    ResetHqChan(hqChan);
+                    return;
+                }
+
+                hqChan->ring[0] = hqChan->ring[1];
+                hqChan->ring[1] = hqChan->ring[2];
+                hqChan->ring[2] = hqChan->ring[3];
+                hqChan->ring[3] = FetchNextHqDecodedSample(hqChan);
+            }
+        }
+    }
+
+    chan->fw = finePos;
+}
+
 static inline void GenerateAudio(struct SoundMixerState *mixer, struct MixerSource *chan, struct HqChannelState *hqChan, struct WaveData2 *wav, float *outBuffer, u16 samplesPerFrame, float sampleRateReciprocal);
 static void SampleMixer(struct SoundMixerState *mixer, u32 scanlineLimit, u16 samplesPerFrame, float *outBuffer, u8 dmaCounter, u16 maxBufSize);
 static inline bool32 TickEnvelope(struct MixerSource *chan, struct HqChannelState *hqChan, struct WaveData2 *wav);
@@ -68,6 +250,7 @@ void HqAudio_Init(void)
 {
     memset(sHqChans, 0, sizeof(sHqChans));
     HqReverb_Init();
+    HqBank_Init();
 }
 
 void HqAudio_Clear(void)
@@ -155,7 +338,7 @@ static inline bool32 TickEnvelope(struct MixerSource *chan, struct HqChannelStat
     u8 status = chan->status;
     if ((status & 0xC7) == 0)
     {
-        hqChan->hasLooped = FALSE;
+        ResetHqChan(hqChan);
         return FALSE;
     }
 
@@ -170,7 +353,7 @@ static inline bool32 TickEnvelope(struct MixerSource *chan, struct HqChannelStat
             if (chan->echoVol <= 0)
             {
                 chan->status = 0;
-                hqChan->hasLooped = FALSE;
+                ResetHqChan(hqChan);
                 return FALSE;
             }
             return TRUE;
@@ -186,7 +369,7 @@ static inline bool32 TickEnvelope(struct MixerSource *chan, struct HqChannelStat
             else if (echoVol == 0)
             {
                 chan->status = 0;
-                hqChan->hasLooped = FALSE;
+                ResetHqChan(hqChan);
                 return FALSE;
             }
             else
@@ -208,7 +391,7 @@ static inline bool32 TickEnvelope(struct MixerSource *chan, struct HqChannelStat
                     if (chan->echoVol == 0)
                     {
                         chan->status = 0;
-                        hqChan->hasLooped = FALSE;
+                        ResetHqChan(hqChan);
                         return FALSE;
                     }
                     else
@@ -247,20 +430,32 @@ static inline bool32 TickEnvelope(struct MixerSource *chan, struct HqChannelStat
     else if (status & 0x40)
     {
         chan->status = 0;
-        hqChan->hasLooped = FALSE;
+        ResetHqChan(hqChan);
         return FALSE;
     }
     else
     {
-        hqChan->hasLooped = FALSE;
-        chan->status = 3;
+        ResetHqChan(hqChan);
+        if (wav == NULL || wav->size == 0)
+        {
+            chan->status = 0;
+            return FALSE;
+        }
 #ifdef POKEMON_EXTENSIONS
+        if (chan->ct >= wav->size)
+        {
+            chan->status = 0;
+            return FALSE;
+        }
+        ArmHqChannel(chan, hqChan);
         chan->current = wav->data + chan->ct;
         chan->ct = wav->size - chan->ct;
 #else
+        ArmHqChannel(chan, hqChan);
         chan->current = wav->data;
         chan->ct = wav->size;
 #endif
+        chan->status = 3;
         chan->fw = 0;
         chan->envelopeVol = 0;
         if (wav->loopFlags & 0xC0)
@@ -274,12 +469,21 @@ static inline void GenerateAudio(struct SoundMixerState *mixer, struct MixerSour
     if (wav == NULL || chan->wav == NULL || chan->current == NULL || wav->size == 0 || chan->ct <= 0)
     {
         chan->status = 0;
-        hqChan->hasLooped = FALSE;
+        ResetHqChan(hqChan);
         return;
     }
     uf8 v = chan->envelopeVol * (mixer->masterVol + 1) / 16U;
     chan->envelopeVolR = chan->rightVol * v / 256U;
     chan->envelopeVolL = chan->leftVol * v / 256U;
+
+    signed envR = chan->envelopeVolR;
+    signed envL = chan->envelopeVolL;
+
+    if (hqChan->zone != NULL)
+    {
+        GenerateHqAudio(chan, hqChan, wav, outBuffer, samplesPerFrame, sampleRateReciprocal, envR, envL);
+        return;
+    }
 
     s32 loopLen = 0;
     u32 loopStartIdx = 0;
@@ -290,8 +494,6 @@ static inline void GenerateAudio(struct SoundMixerState *mixer, struct MixerSour
     }
     s32 samplesLeftInWav = chan->ct;
     s8 *current = chan->current;
-    signed envR = chan->envelopeVolR;
-    signed envL = chan->envelopeVolL;
 #ifdef POKEMON_EXTENSIONS
     if (chan->type & 0x30)
     {
@@ -315,7 +517,7 @@ static inline void GenerateAudio(struct SoundMixerState *mixer, struct MixerSour
         if (idx < 0 || idx >= (s32)wavSize)
         {
             chan->status = 0;
-            hqChan->hasLooped = FALSE;
+            ResetHqChan(hqChan);
             return;
         }
 
@@ -351,7 +553,7 @@ static inline void GenerateAudio(struct SoundMixerState *mixer, struct MixerSour
                     else
                     {
                         chan->status = 0;
-                        hqChan->hasLooped = FALSE;
+                        ResetHqChan(hqChan);
                         return;
                     }
                 }
@@ -383,7 +585,7 @@ static void GeneratePokemonSampleAudio(struct SoundMixerState *mixer, struct Mix
     if (wav == NULL || current == NULL || wav->size == 0)
     {
         chan->status = 0;
-        hqChan->hasLooped = FALSE;
+        ResetHqChan(hqChan);
         return;
     }
     const u32 wavSize = wav->size;
@@ -420,7 +622,7 @@ static void GeneratePokemonSampleAudio(struct SoundMixerState *mixer, struct Mix
             if (idx < 0 || idx >= (s32)wavSize)
             {
                 chan->status = 0;
-                hqChan->hasLooped = FALSE;
+                ResetHqChan(hqChan);
                 return;
             }
             float y0 = (float)DecodeBdPcmSample(chan, (u32)((idx + 1 < (s32)wavSize) ? (idx + 1) : idx));
@@ -445,7 +647,7 @@ static void GeneratePokemonSampleAudio(struct SoundMixerState *mixer, struct Mix
                     if (samplesLeftInWav <= 0 || idx < 0)
                     {
                         chan->status = 0;
-                        hqChan->hasLooped = FALSE;
+                        ResetHqChan(hqChan);
                         return;
                     }
                     y0 = (float)DecodeBdPcmSample(chan, (u32)((idx + 1 < (s32)wavSize) ? (idx + 1) : idx));
@@ -465,7 +667,7 @@ static void GeneratePokemonSampleAudio(struct SoundMixerState *mixer, struct Mix
             if (idx < 0 || idx >= (s32)wavSize)
             {
                 chan->status = 0;
-                hqChan->hasLooped = FALSE;
+                ResetHqChan(hqChan);
                 return;
             }
             bool8 hasLooped = hqChan->hasLooped;
@@ -499,7 +701,7 @@ static void GeneratePokemonSampleAudio(struct SoundMixerState *mixer, struct Mix
                         else
                         {
                             chan->status = 0;
-                            hqChan->hasLooped = FALSE;
+                            ResetHqChan(hqChan);
                             return;
                         }
                     }
@@ -529,7 +731,7 @@ static void GeneratePokemonSampleAudio(struct SoundMixerState *mixer, struct Mix
         if (idx < 0 || idx >= (s32)wavSize)
         {
             chan->status = 0;
-            hqChan->hasLooped = FALSE;
+            ResetHqChan(hqChan);
             return;
         }
         float y0 = (float)data[(idx + 1 < (s32)wavSize) ? (idx + 1) : idx];
@@ -554,7 +756,7 @@ static void GeneratePokemonSampleAudio(struct SoundMixerState *mixer, struct Mix
                 if (samplesLeftInWav <= 0 || idx < 0)
                 {
                     chan->status = 0;
-                    hqChan->hasLooped = FALSE;
+                    ResetHqChan(hqChan);
                     return;
                 }
                 y0 = (float)data[(idx + 1 < (s32)wavSize) ? (idx + 1) : idx];

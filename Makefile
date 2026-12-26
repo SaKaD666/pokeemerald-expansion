@@ -55,6 +55,9 @@ endif
 TILE_RENDERER ?= RENDERER_EASY_DRAW
 VIDEO_BACKEND ?= CPU
 AUDIO_BACKEND ?= LEGACY
+HQ_SOUNDFONT  ?=
+HQ_MAPPING    ?= sound/hq_mapping.json
+HQ_FORMAT     ?= ADPCM
 TURBO_VK_DIR  ?= $(CURDIR)/.cache/deps/turbo-vulkan
 GLSLC         ?= glslc
 ASAN          ?= 0
@@ -289,6 +292,15 @@ ifeq ($(AUDIO_BACKEND),HQ)
   PORTABLE_CFLAGS += -DAUDIO_BACKEND_HQ
   PORTABLE_PLATFORM_CPPFLAGS += -DAUDIO_BACKEND_HQ
   CPPFLAGS += -DAUDIO_BACKEND_HQ
+ifneq ($(strip $(HQ_SOUNDFONT)),)
+ifeq ($(filter $(HQ_FORMAT),ADPCM PCM16),)
+  $(error Invalid HQ_FORMAT '$(HQ_FORMAT)'. Expected ADPCM or PCM16)
+endif
+  HQ_AUDIO_BUILDDIR := build/$(PORTABLE_DIR)/audio
+  PORTABLE_CFLAGS += -DHQ_BANK_EMBEDDED
+  PORTABLE_PLATFORM_CPPFLAGS += -DHQ_BANK_EMBEDDED
+  CPPFLAGS += -DHQ_BANK_EMBEDDED
+endif
 endif
 endif
 ifeq ($(RELEASE),1)
@@ -536,7 +548,14 @@ DATA_ASM_OBJS := $(patsubst $(DATA_ASM_SUBDIR)/%.s,$(DATA_ASM_BUILDDIR)/%.o,$(DA
 MID_SRCS := $(wildcard $(MID_SUBDIR)/*.mid)
 MID_OBJS := $(patsubst $(MID_SUBDIR)/%.mid,$(MID_BUILDDIR)/%.o,$(MID_SRCS))
 
-OBJS     := $(C_OBJS) $(C_ASM_OBJS) $(ASM_OBJS) $(DATA_ASM_OBJS) $(MID_OBJS)
+HQ_BANK_OBJS :=
+ifeq ($(PORTABLE)-$(AUDIO_BACKEND),1-HQ)
+ifneq ($(strip $(HQ_SOUNDFONT)),)
+  HQ_BANK_OBJS := $(HQ_AUDIO_BUILDDIR)/hq_bank_data.o $(HQ_AUDIO_BUILDDIR)/hq_bank_map.o
+endif
+endif
+
+OBJS     := $(C_OBJS) $(C_ASM_OBJS) $(ASM_OBJS) $(DATA_ASM_OBJS) $(MID_OBJS) $(HQ_BANK_OBJS)
 OBJS_REL := $(patsubst $(OBJ_DIR)/%,%,$(OBJS))
 
 SUBDIRS  := $(sort $(dir $(OBJS) $(dir $(TEST_OBJS))))
@@ -689,12 +708,30 @@ $(RENDERER_STAMP): FORCE
 AUDIO_STAMP := build/$(PORTABLE_DIR)/.audio_backend.stamp
 $(AUDIO_STAMP): FORCE
 	@mkdir -p $(dir $@)
-	@echo "$(AUDIO_BACKEND)" | cmp -s - $@ || echo "$(AUDIO_BACKEND)" > $@
+	@echo "$(AUDIO_BACKEND):$(HQ_SOUNDFONT):$(HQ_FORMAT)" | cmp -s - $@ || echo "$(AUDIO_BACKEND):$(HQ_SOUNDFONT):$(HQ_FORMAT)" > $@
 
 ifeq ($(PORTABLE)-$(AUDIO_BACKEND),1-HQ)
 $(C_BUILDDIR)/platform/audio/%.o: $(C_SUBDIR)/platform/audio/%.c $(AUDIO_STAMP)
 	@mkdir -p $(dir $@)
 	$(PORTABLE_CC) $(PORTABLE_PLATFORM_CPPFLAGS) $(PORTABLE_CFLAGS) -c $< -o $@
+
+ifneq ($(strip $(HQ_SOUNDFONT)),)
+$(HQ_AUDIO_BUILDDIR)/.hq_bank.gen: $(HQ_SOUNDFONT) $(HQ_MAPPING) tools/sf3tohqbank.py $(AUDIO_STAMP)
+	@mkdir -p $(HQ_AUDIO_BUILDDIR)
+	python3 tools/sf3tohqbank.py --soundfont $(HQ_SOUNDFONT) --mapping $(HQ_MAPPING) --out-dir $(HQ_AUDIO_BUILDDIR) --format $(HQ_FORMAT)
+	@touch $@
+
+$(HQ_AUDIO_BUILDDIR)/hq_bank.bin $(HQ_AUDIO_BUILDDIR)/hq_bank_data.s $(HQ_AUDIO_BUILDDIR)/hq_bank_map.c: $(HQ_AUDIO_BUILDDIR)/.hq_bank.gen
+	@:
+
+$(HQ_AUDIO_BUILDDIR)/hq_bank_data.o: $(HQ_AUDIO_BUILDDIR)/hq_bank_data.s $(HQ_AUDIO_BUILDDIR)/hq_bank.bin
+	@mkdir -p $(dir $@)
+	$(PORTABLE_AS) $(ASFLAGS) -I $(HQ_AUDIO_BUILDDIR) -o $@ $<
+
+$(HQ_AUDIO_BUILDDIR)/hq_bank_map.o: $(HQ_AUDIO_BUILDDIR)/hq_bank_map.c $(AUDIO_STAMP)
+	@mkdir -p $(dir $@)
+	$(PORTABLE_CC) $(PORTABLE_PLATFORM_CPPFLAGS) $(PORTABLE_CFLAGS) -c $< -o $@
+endif
 endif
 
 ifeq ($(PORTABLE),1)

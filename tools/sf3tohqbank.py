@@ -1,0 +1,617 @@
+#!/usr/bin/env python3
+"""
+sf3tohqbank.py - Build-time SoundFont (.sf2 / .sf3) compiler for pokeemerald-expansion-sdl2pc.
+
+Parses RIFF SF2/SF3, tree-shakes to only presets referenced in hq_mapping.json,
+decodes SF3 Ogg Vorbis streams via ffmpeg if present, encodes samples to PCM16 or
+IMA-ADPCM 4-bit (with exact loop predictor state), and emits:
+  - hq_bank.bin      : pure-offset little-endian binary bank (zero PIE relocations)
+  - hq_bank_data.s   : GAS .incbin wrapper placing hq_bank.bin in .rodata (.balign 16)
+  - hq_bank_map.c    : C mapping table binding DirectSoundWaveData_* -> HQ presets
+"""
+
+import argparse
+import json
+import math
+import os
+import struct
+import subprocess
+import sys
+
+HQ_BANK_MAGIC = 0x4B425148  # 'HQBK'
+HQ_BANK_VERSION = 1
+
+HQ_ZONE_FLAG_LOOP = 1 << 0
+HQ_ZONE_FLAG_ADPCM = 1 << 1
+
+HQ_MAP_FLAG_DRUM = 1 << 0
+
+# SF2 Generator IDs
+GEN_START_ADDRS_OFFSET = 0
+GEN_END_ADDRS_OFFSET = 1
+GEN_STARTLOOP_ADDRS_OFFSET = 2
+GEN_ENDLOOP_ADDRS_OFFSET = 3
+GEN_START_ADDRS_COARSE_OFFSET = 4
+GEN_END_ADDRS_COARSE_OFFSET = 12
+GEN_INSTRUMENT = 41
+GEN_KEY_RANGE = 43
+GEN_VEL_RANGE = 44
+GEN_STARTLOOP_ADDRS_COARSE_OFFSET = 45
+GEN_INITIAL_ATTENUATION = 48
+GEN_ENDLOOP_ADDRS_COARSE_OFFSET = 50
+GEN_COARSE_TUNE = 51
+GEN_FINE_TUNE = 52
+GEN_SAMPLE_ID = 53
+GEN_SAMPLE_MODES = 54
+GEN_OVERRIDING_ROOT_KEY = 58
+
+# SF3 sampleType flag for Ogg Vorbis compressed samples
+SF3_SAMPLE_TYPE_VORBIS = 0x10
+
+# Standard IMA-ADPCM tables (must match src/platform/audio/hq_bank.c bit-for-bit)
+IMA_INDEX_TABLE = [
+    -1, -1, -1, -1, 2, 4, 6, 8,
+    -1, -1, -1, -1, 2, 4, 6, 8,
+]
+
+IMA_STEP_TABLE = [
+    7, 8, 9, 10, 11, 12, 13, 14, 16, 17,
+    19, 21, 23, 25, 28, 31, 34, 37, 41, 45,
+    50, 55, 60, 66, 73, 80, 88, 97, 107, 118,
+    130, 143, 157, 173, 190, 209, 230, 253, 279, 307,
+    337, 371, 408, 449, 494, 544, 598, 658, 724, 796,
+    876, 963, 1060, 1166, 1282, 1411, 1552, 1707, 1878, 2066,
+    2272, 2499, 2749, 3024, 3327, 3660, 4026, 4428, 4871, 5358,
+    5894, 6484, 7132, 7845, 8630, 9493, 10442, 11487, 12635, 13899,
+    15289, 16818, 18500, 20350, 22385, 24623, 27086, 29794, 32767,
+]
+
+
+def encode_ima_adpcm(pcm_samples, loop_start=0):
+    """Encode signed 16-bit PCM list to IMA-ADPCM 4-bit bytes.
+    Returns (encoded_bytes, loop_pred, loop_step_idx)."""
+    pred = 0
+    step_idx = 0
+    loop_pred = 0
+    loop_step_idx = 0
+    out = bytearray((len(pcm_samples) + 1) // 2)
+    step_table = IMA_STEP_TABLE
+    idx_table = IMA_INDEX_TABLE
+
+    for i, sample in enumerate(pcm_samples):
+        if i == loop_start:
+            loop_pred = pred
+            loop_step_idx = step_idx
+
+        step = step_table[step_idx]
+        diff = sample - pred
+        nibble = 0
+        if diff < 0:
+            nibble = 8
+            diff = -diff
+
+        vpdiff = step >> 3
+        if diff >= step:
+            nibble |= 4
+            diff -= step
+            vpdiff += step
+        step >>= 1
+        if diff >= step:
+            nibble |= 2
+            diff -= step
+            vpdiff += step
+        step >>= 1
+        if diff >= step:
+            nibble |= 1
+            vpdiff += step
+
+        if nibble & 8:
+            pred -= vpdiff
+        else:
+            pred += vpdiff
+
+        if pred > 32767:
+            pred = 32767
+        elif pred < -32768:
+            pred = -32768
+
+        step_idx += idx_table[nibble]
+        if step_idx < 0:
+            step_idx = 0
+        elif step_idx > 88:
+            step_idx = 88
+
+        byte_idx = i >> 1
+        if (i & 1) == 0:
+            out[byte_idx] = nibble & 0x0F
+        else:
+            out[byte_idx] |= (nibble & 0x0F) << 4
+
+    return bytes(out), loop_pred, loop_step_idx
+
+
+def decode_vorbis_bytes_ffmpeg(ogg_bytes):
+    """Decode an Ogg Vorbis stream to mono signed 16-bit little-endian PCM via ffmpeg."""
+    proc = subprocess.run(
+        [
+            "ffmpeg",
+            "-v", "error",
+            "-f", "ogg",
+            "-i", "pipe:0",
+            "-ac", "1",
+            "-f", "s16le",
+            "pipe:1",
+        ],
+        input=ogg_bytes,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        check=True,
+    )
+    raw = proc.stdout
+    count = len(raw) // 2
+    return list(struct.unpack(f"<{count}h", raw[: count * 2]))
+
+
+def parse_soundfont(sf_path):
+    with open(sf_path, "rb") as f:
+        data = f.read()
+
+    if len(data) < 12 or data[:4] != b"RIFF" or data[8:12] != b"sfbk":
+        raise ValueError(f"{sf_path}: not a valid RIFF sfbk SoundFont")
+
+    chunks = {}
+    pos = 12
+    while pos + 8 <= len(data):
+        cid = data[pos : pos + 4]
+        csz = struct.unpack_from("<I", data, pos + 4)[0]
+        if cid == b"LIST":
+            sub = pos + 12
+            end = min(len(data), pos + 8 + csz)
+            while sub + 8 <= end:
+                scid = data[sub : sub + 4]
+                scsz = struct.unpack_from("<I", data, sub + 4)[0]
+                chunks[scid] = data[sub + 8 : sub + 8 + scsz]
+                sub += 8 + scsz + (scsz & 1)
+        pos += 8 + csz + (csz & 1)
+
+    for req in (b"phdr", b"pbag", b"pgen", b"inst", b"ibag", b"igen", b"shdr", b"smpl"):
+        if req not in chunks:
+            raise ValueError(f"{sf_path}: missing required SF2/SF3 chunk '{req.decode()}'")
+
+    def unpack_list(buf, fmt):
+        sz = struct.calcsize(fmt)
+        return [struct.unpack_from(fmt, buf, i) for i in range(0, len(buf) - (len(buf) % sz), sz)]
+
+    return {
+        "phdrs": unpack_list(chunks[b"phdr"], "<20sHHHIII"),
+        "pbags": unpack_list(chunks[b"pbag"], "<HH"),
+        "pgens": unpack_list(chunks[b"pgen"], "<Hh"),
+        "insts": unpack_list(chunks[b"inst"], "<20sH"),
+        "ibags": unpack_list(chunks[b"ibag"], "<HH"),
+        "igens": unpack_list(chunks[b"igen"], "<Hh"),
+        "shdrs": unpack_list(chunks[b"shdr"], "<20sIIIIIBbHH"),
+        "smpl": chunks[b"smpl"],
+    }
+
+
+def extract_preset_zones(sf, target_bank, target_preset):
+    """Resolve all SF2/SF3 zones for (bank, preset) with full global bag inheritance."""
+    phdrs = sf["phdrs"]
+    pbags = sf["pbags"]
+    pgens = sf["pgens"]
+    insts = sf["insts"]
+    ibags = sf["ibags"]
+    igens = sf["igens"]
+    shdrs = sf["shdrs"]
+
+    preset_idx = None
+    for pi in range(len(phdrs) - 1):
+        pr = phdrs[pi][1]
+        bk = phdrs[pi][2]
+        if bk == target_bank and pr == target_preset:
+            preset_idx = pi
+            break
+    if preset_idx is None:
+        return None
+
+    pbag0 = phdrs[preset_idx][3]
+    pbag1 = phdrs[preset_idx + 1][3]
+    global_pgens = {}
+    first_pbag = True
+    raw_zones = []
+
+    for pb in range(pbag0, pbag1):
+        g0 = pbags[pb][0]
+        g1 = pbags[pb + 1][0]
+        pg = dict(pgens[g0:g1])
+        if first_pbag and GEN_INSTRUMENT not in pg:
+            global_pgens = pg
+            first_pbag = False
+            continue
+        first_pbag = False
+        if GEN_INSTRUMENT not in pg:
+            continue
+
+        # Merge global pbag + local pbag (local overrides global)
+        eff_pg = dict(global_pgens)
+        eff_pg.update(pg)
+
+        p_kr = eff_pg.get(GEN_KEY_RANGE, 0x7F00)
+        p_klo, p_khi = p_kr & 0xFF, (p_kr >> 8) & 0xFF
+        p_vr = eff_pg.get(GEN_VEL_RANGE, 0x7F00)
+        p_vlo, p_vhi = p_vr & 0xFF, (p_vr >> 8) & 0xFF
+
+        inst_id = eff_pg[GEN_INSTRUMENT]
+        if inst_id >= len(insts) - 1:
+            continue
+        ib0 = insts[inst_id][1]
+        ib1 = insts[inst_id + 1][1]
+        global_igens = {}
+        first_ibag = True
+
+        for ib in range(ib0, ib1):
+            ig0 = ibags[ib][0]
+            ig1 = ibags[ib + 1][0]
+            ig = dict(igens[ig0:ig1])
+            if first_ibag and GEN_SAMPLE_ID not in ig:
+                global_igens = ig
+                first_ibag = False
+                continue
+            first_ibag = False
+            if GEN_SAMPLE_ID not in ig:
+                continue
+
+            eff_ig = dict(global_igens)
+            eff_ig.update(ig)
+
+            i_kr = eff_ig.get(GEN_KEY_RANGE, 0x7F00)
+            i_klo, i_khi = i_kr & 0xFF, (i_kr >> 8) & 0xFF
+            i_vr = eff_ig.get(GEN_VEL_RANGE, 0x7F00)
+            i_vlo, i_vhi = i_vr & 0xFF, (i_vr >> 8) & 0xFF
+
+            klo = max(p_klo, i_klo)
+            khi = min(p_khi, i_khi)
+            vlo = max(p_vlo, i_vlo)
+            vhi = min(p_vhi, i_vhi)
+            if klo > khi or vlo > vhi:
+                continue
+
+            sid = eff_ig[GEN_SAMPLE_ID]
+            if sid >= len(shdrs) - 1:
+                continue
+            sh = shdrs[sid]
+            # sh = (name, start, end, loopStart, loopEnd, sampleRate, origPitch, pitchCorr, sampleLink, sampleType)
+            sample_type = sh[9]
+            # Skip right-channel linked duplicate in mono mixer (keep mono=1 or left=2)
+            if (sample_type & 0x0F) == 4:
+                continue
+
+            # Instrument generators + additive preset generators
+            coarse_tune = eff_ig.get(GEN_COARSE_TUNE, 0) + eff_pg.get(GEN_COARSE_TUNE, 0)
+            fine_tune = eff_ig.get(GEN_FINE_TUNE, 0) + eff_pg.get(GEN_FINE_TUNE, 0)
+            atten_cb = max(0, eff_ig.get(GEN_INITIAL_ATTENUATION, 0) + eff_pg.get(GEN_INITIAL_ATTENUATION, 0))
+            sample_modes = eff_ig.get(GEN_SAMPLE_MODES, 0)
+            overriding_root = eff_ig.get(GEN_OVERRIDING_ROOT_KEY, -1)
+            orig_pitch = sh[6] if sh[6] <= 127 else 60
+            root_key = overriding_root if (0 <= overriding_root <= 127) else orig_pitch
+            total_tune_cents = coarse_tune * 100 + fine_tune + sh[7]
+
+            start_off = eff_ig.get(GEN_START_ADDRS_OFFSET, 0) + eff_ig.get(GEN_START_ADDRS_COARSE_OFFSET, 0) * 32768
+            end_off = eff_ig.get(GEN_END_ADDRS_OFFSET, 0) + eff_ig.get(GEN_END_ADDRS_COARSE_OFFSET, 0) * 32768
+            loop_start_off = eff_ig.get(GEN_STARTLOOP_ADDRS_OFFSET, 0) + eff_ig.get(GEN_STARTLOOP_ADDRS_COARSE_OFFSET, 0) * 32768
+            loop_end_off = eff_ig.get(GEN_ENDLOOP_ADDRS_OFFSET, 0) + eff_ig.get(GEN_ENDLOOP_ADDRS_COARSE_OFFSET, 0) * 32768
+
+            # SF2 attenuation: 0.1 dB per unit (FluidSynth/SoundFont standard ~0.4 scale -> 10^(-cb/250))
+            gain = math.pow(10.0, -atten_cb / 250.0)
+            if gain < 0.05:
+                gain = 0.05
+            elif gain > 1.5:
+                gain = 1.5
+
+            raw_zones.append({
+                "keyLo": klo,
+                "keyHi": khi,
+                "velLo": vlo,
+                "velHi": vhi,
+                "sampleId": sid,
+                "rootKey": root_key,
+                "totalTuneCents": total_tune_cents,
+                "looped": (sample_modes & 1) != 0,
+                "gain": gain,
+                "startOff": start_off,
+                "endOff": end_off,
+                "loopStartOff": loop_start_off,
+                "loopEndOff": loop_end_off,
+            })
+
+    # Collapse redundant velocity-filter layers (e.g. GeneralUser Grand Piano has 49 pbags
+    # pointing to the same sample/keyRange with different filter cutoffs).
+    # Group by (keyLo, keyHi, sampleId, rootKey, totalTuneCents, looped, offsets) and merge vel ranges,
+    # keeping the loudest gain (corresponding to full velocity / open filter).
+    merged = {}
+    for z in raw_zones:
+        sig = (
+            z["keyLo"], z["keyHi"], z["sampleId"], z["rootKey"],
+            z["totalTuneCents"], z["looped"],
+            z["startOff"], z["endOff"], z["loopStartOff"], z["loopEndOff"],
+        )
+        if sig not in merged:
+            merged[sig] = dict(z)
+        else:
+            m = merged[sig]
+            m["velLo"] = min(m["velLo"], z["velLo"])
+            m["velHi"] = max(m["velHi"], z["velHi"])
+            m["gain"] = max(m["gain"], z["gain"])
+
+    # Sort by highest velocity first so louder/primary zones match first if ranges overlap
+    result = sorted(
+        merged.values(),
+        key=lambda z: (z["keyLo"], z["keyHi"], -z["velHi"], -z["gain"]),
+    )
+    return result
+
+
+def load_zone_pcm(sf, zone):
+    """Extract PCM16 mono samples + relative (loopStart, loopEnd, sampleRate) for a zone."""
+    sh = sf["shdrs"][zone["sampleId"]]
+    _, start, end, loop_start, loop_end, sample_rate, _, _, _, sample_type = sh
+    smpl = sf["smpl"]
+
+    if sample_type & SF3_SAMPLE_TYPE_VORBIS:
+        # SF3: start/end are BYTE offsets in smpl; loopStart/loopEnd are relative PCM frames
+        ogg_bytes = smpl[start:end]
+        pcm = decode_vorbis_bytes_ffmpeg(ogg_bytes)
+        rel_loop_start = loop_start + zone["loopStartOff"]
+        rel_loop_end = loop_end + zone["loopEndOff"]
+    else:
+        # SF2: start/end/loopStart/loopEnd are PCM16 frame indices in smpl
+        s0 = max(0, start + zone["startOff"])
+        s1 = max(s0, end + zone["endOff"])
+        byte0 = s0 * 2
+        byte1 = min(len(smpl), s1 * 2)
+        count = max(0, (byte1 - byte0) // 2)
+        pcm = list(struct.unpack_from(f"<{count}h", smpl, byte0))
+        rel_loop_start = (loop_start + zone["loopStartOff"]) - s0
+        rel_loop_end = (loop_end + zone["loopEndOff"]) - s0
+
+    length = len(pcm)
+    if length == 0:
+        return [], 0, 0, sample_rate
+
+    looped = zone["looped"]
+    if looped:
+        rel_loop_start = max(0, min(rel_loop_start, length - 1))
+        rel_loop_end = max(rel_loop_start + 1, min(rel_loop_end, length))
+        if rel_loop_end <= rel_loop_start:
+            looped = False
+            rel_loop_start = 0
+            rel_loop_end = 0
+        else:
+            # Trim dead samples past loopEnd (never played in continuous loop mode)
+            if rel_loop_end < length:
+                pcm = pcm[:rel_loop_end]
+                length = len(pcm)
+    else:
+        rel_loop_start = 0
+        rel_loop_end = 0
+
+    return pcm, rel_loop_start, rel_loop_end, sample_rate
+
+
+def compile_bank(sf_path, mapping_path, out_dir, fmt):
+    os.makedirs(out_dir, exist_ok=True)
+    sf = parse_soundfont(sf_path)
+
+    with open(mapping_path, "r", encoding="utf-8") as f:
+        mapping = json.load(f)
+
+    entries = mapping.get("instruments", [])
+    use_adpcm = (fmt.upper() == "ADPCM")
+
+    # Deduplicate presets by (bank, preset, filterDrumKey)
+    # For drums, we only include zones matching drumKey (massive tree-shaking!).
+    preset_key_to_idx = {}
+    presets = []       # list of (zoneStart, zoneCount)
+    zones = []         # list of packed zone dicts
+    sample_cache = {}  # (sampleId, startOff, endOff, loopStart, loopEnd, looped) -> (offset, bytes, len, lStart, lEnd, lPred, lStep, rate)
+    sample_blob = bytearray()
+    c_map_rows = []
+    skipped = []
+
+    for item in entries:
+        wave_sym = item["wave"]
+        bank = int(item["bank"])
+        preset = int(item["preset"])
+        is_drum = bool(item.get("drum", bank == 128))
+        drum_key = int(item.get("drumKey", 60)) if is_drum else 0
+        gain_trim = float(item.get("gain", 1.0))
+        transpose = float(item.get("transpose", 0.0))
+        pitch_scale = math.pow(2.0, transpose / 12.0)
+
+        pkey = (bank, preset, drum_key if is_drum else -1)
+        if pkey not in preset_key_to_idx:
+            resolved = extract_preset_zones(sf, bank, preset)
+            if not resolved:
+                skipped.append((wave_sym, f"{bank}:{preset} not found"))
+                continue
+
+            if is_drum:
+                resolved = [z for z in resolved if z["keyLo"] <= drum_key <= z["keyHi"]]
+                if not resolved:
+                    skipped.append((wave_sym, f"{bank}:{preset} key {drum_key} not found"))
+                    continue
+                # Keep the single best primary zone for this drum key
+                resolved = [resolved[0]]
+
+            zone_start = len(zones)
+            for z in resolved:
+                cache_key = (
+                    z["sampleId"], z["startOff"], z["endOff"],
+                    z["loopStartOff"], z["loopEndOff"], z["looped"],
+                )
+                if cache_key not in sample_cache:
+                    pcm, l_start, l_end, srate = load_zone_pcm(sf, z)
+                    if len(pcm) == 0:
+                        continue
+                    # 4-byte align each sample blob
+                    while len(sample_blob) & 3:
+                        sample_blob.append(0)
+                    s_off = len(sample_blob)
+                    # Keep tiny single-cycle/high-octave waveforms (<= 512 frames) in lossless PCM16
+                    # even in ADPCM mode: avoids IMA-ADPCM ramp-up error on short waves for <25 KiB cost.
+                    zone_adpcm = use_adpcm and (len(pcm) > 512)
+                    if zone_adpcm:
+                        enc, l_pred, l_step = encode_ima_adpcm(pcm, l_start if l_end > l_start else 0)
+                        sample_blob.extend(enc)
+                        s_bytes = len(enc)
+                    else:
+                        enc = struct.pack(f"<{len(pcm)}h", *pcm)
+                        sample_blob.extend(enc)
+                        s_bytes = len(enc)
+                        l_pred = 0
+                        l_step = 0
+                    sample_cache[cache_key] = (s_off, s_bytes, len(pcm), l_start, l_end, l_pred, l_step, srate, zone_adpcm)
+
+                s_off, s_bytes, length_frames, l_start, l_end, l_pred, l_step, srate, zone_adpcm = sample_cache[cache_key]
+                flags = 0
+                if l_end > l_start:
+                    flags |= HQ_ZONE_FLAG_LOOP
+                if zone_adpcm:
+                    flags |= HQ_ZONE_FLAG_ADPCM
+
+                # For melodic presets: step at C4 (MIDI 60).
+                # For drum presets: step at drumKey (so ratioFromC4=1 plays exact drumKey pitch).
+                ref_key = drum_key if is_drum else 60
+                pitch_at_ref = float(srate) * math.pow(2.0, (ref_key - z["rootKey"] + z["totalTuneCents"] / 100.0) / 12.0)
+
+                zones.append({
+                    "keyLo": z["keyLo"],
+                    "keyHi": z["keyHi"],
+                    "velLo": z["velLo"],
+                    "velHi": z["velHi"],
+                    "flags": flags,
+                    "loopPred": l_pred,
+                    "loopStepIdx": l_step,
+                    "rootKey": z["rootKey"],
+                    "sampleOffset": s_off,
+                    "sampleBytes": s_bytes,
+                    "lengthFrames": length_frames,
+                    "loopStart": l_start,
+                    "loopEnd": l_end,
+                    "pitchScaleAtC4": pitch_at_ref,
+                    "gain": z["gain"],
+                })
+
+            zone_count = len(zones) - zone_start
+            if zone_count == 0:
+                skipped.append((wave_sym, f"{bank}:{preset} had 0 valid samples"))
+                continue
+
+            preset_key_to_idx[pkey] = len(presets)
+            presets.append((zone_start, zone_count))
+
+        pidx = preset_key_to_idx[pkey]
+        map_flags = HQ_MAP_FLAG_DRUM if is_drum else 0
+        c_map_rows.append((wave_sym, pidx, map_flags, drum_key, gain_trim, pitch_scale))
+
+    # Build hq_bank.bin
+    header_size = 32
+    preset_offset = header_size
+    preset_bytes = bytearray()
+    for zstart, zcount in presets:
+        preset_bytes.extend(struct.pack("<II", zstart, zcount))
+
+    zone_offset = preset_offset + len(preset_bytes)
+    zone_bytes = bytearray()
+    for z in zones:
+        zone_bytes.extend(struct.pack(
+            "<BBBBHhBBHIIIIIff",
+            z["keyLo"], z["keyHi"], z["velLo"], z["velHi"],
+            z["flags"], z["loopPred"], z["loopStepIdx"], z["rootKey"], 0,
+            z["sampleOffset"], z["sampleBytes"], z["lengthFrames"],
+            z["loopStart"], z["loopEnd"],
+            z["pitchScaleAtC4"], z["gain"],
+        ))
+
+    # 16-byte align sampleDataOffset
+    sample_data_offset = (zone_offset + len(zone_bytes) + 15) & ~15
+    pad_len = sample_data_offset - (zone_offset + len(zone_bytes))
+    total_size = sample_data_offset + len(sample_blob)
+
+    header_bytes = struct.pack(
+        "<IIIIIIII",
+        HQ_BANK_MAGIC, HQ_BANK_VERSION,
+        len(presets), len(zones),
+        preset_offset, zone_offset, sample_data_offset, total_size,
+    )
+
+    bin_path = os.path.join(out_dir, "hq_bank.bin")
+    with open(bin_path, "wb") as f:
+        f.write(header_bytes)
+        f.write(preset_bytes)
+        f.write(zone_bytes)
+        if pad_len:
+            f.write(b"\x00" * pad_len)
+        f.write(sample_blob)
+
+    # Emit hq_bank_data.s (GAS .incbin, 16-byte aligned in .rodata, 0 relocations)
+    asm_path = os.path.join(out_dir, "hq_bank_data.s")
+    bin_rel = os.path.basename(bin_path)
+    with open(asm_path, "w", encoding="utf-8") as f:
+        f.write(
+            "\t.section .rodata\n"
+            "\t.balign 16\n"
+            "\t.global gHqBankData\n"
+            "gHqBankData:\n"
+            f'\t.incbin "{bin_rel}"\n'
+            "\t.global gHqBankDataEnd\n"
+            "gHqBankDataEnd:\n"
+        )
+
+    # Emit hq_bank_map.c
+    map_c_path = os.path.join(out_dir, "hq_bank_map.c")
+    with open(map_c_path, "w", encoding="utf-8") as f:
+        f.write("#if defined(PORTABLE) && defined(AUDIO_BACKEND_HQ)\n\n")
+        f.write('#include "global.h"\n')
+        f.write('#include "gba/m4a_internal.h"\n')
+        f.write('#include "platform/audio/hq_bank.h"\n\n')
+        declared = set()
+        for wave_sym, _, _, _, _, _ in c_map_rows:
+            if wave_sym not in declared:
+                f.write(f"extern const struct WaveData {wave_sym};\n")
+                declared.add(wave_sym)
+        f.write("\nconst struct HqMapEntry gHqBankMap[] = {\n")
+        for wave_sym, pidx, mflags, dkey, gtrim, pscale in c_map_rows:
+            f.write(
+                f"    {{ &{wave_sym}, {pidx}u, {mflags}u, {dkey}u, {gtrim:.4f}f, {pscale:.6f}f }},\n"
+            )
+        if not c_map_rows:
+            f.write("    { NULL, 0u, 0u, 0u, 1.0f, 1.0f },\n")
+        f.write("};\n\n")
+        f.write(f"const u32 gHqBankMapCount = {len(c_map_rows)}u;\n\n")
+        f.write("#endif // defined(PORTABLE) && defined(AUDIO_BACKEND_HQ)\n")
+
+    print(
+        f"[sf3tohqbank] {os.path.basename(sf_path)} ({fmt.upper()}): "
+        f"{len(c_map_rows)} waves -> {len(presets)} presets, {len(zones)} zones, "
+        f"{len(sample_cache)} unique samples, {total_size / (1024 * 1024):.2f} MiB "
+        f"({total_size} bytes)"
+    )
+    if skipped:
+        print(f"[sf3tohqbank] warning: {len(skipped)} unmapped entries:")
+        for w, reason in skipped:
+            print(f"  - {w}: {reason}")
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Compile SF2/SF3 SoundFont to .hqbank")
+    parser.add_argument("--soundfont", required=True, help="Input .sf2 or .sf3 path")
+    parser.add_argument("--mapping", required=True, help="Input hq_mapping.json path")
+    parser.add_argument("--out-dir", required=True, help="Output directory for generated files")
+    parser.add_argument("--format", choices=["ADPCM", "PCM16"], default="ADPCM", help="Sample encoding")
+    args = parser.parse_args()
+    compile_bank(args.soundfont, args.mapping, args.out_dir, args.format)
+
+
+if __name__ == "__main__":
+    main()
