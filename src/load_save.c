@@ -220,7 +220,7 @@ void SaveObjectEvents(void)
     int i;
     u16 graphicsId;
 
-    for (i = 0; i < OBJECT_EVENTS_COUNT; i++)
+    for (i = 0; i < SAVE_OBJECT_EVENTS_COUNT; i++)
     {
         gSaveBlock1Ptr->objectEvents[i] = gObjectEvents[i];
         // Swap graphicsId bytes when saving and loading
@@ -240,7 +240,7 @@ void LoadObjectEvents(void)
     int i;
     u16 graphicsId;
 
-    for (i = 0; i < OBJECT_EVENTS_COUNT; i++)
+    for (i = 0; i < SAVE_OBJECT_EVENTS_COUNT; i++)
     {
         gObjectEvents[i] = gSaveBlock1Ptr->objectEvents[i];
         // Swap graphicsId bytes when saving and loading
@@ -257,6 +257,11 @@ void LoadObjectEvents(void)
             gObjectEvents[i].graphicsId & OBJ_EVENT_MON)
             gObjectEvents[i].active = TRUE;
     }
+#ifdef PORTABLE
+    if (OBJECT_EVENTS_COUNT > SAVE_OBJECT_EVENTS_COUNT)
+        memset(&gObjectEvents[SAVE_OBJECT_EVENTS_COUNT], 0,
+               sizeof(gObjectEvents[0]) * (OBJECT_EVENTS_COUNT - SAVE_OBJECT_EVENTS_COUNT));
+#endif
     SetMinimumOWESpawnTimer();
 }
 
