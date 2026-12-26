@@ -4,7 +4,6 @@
 #include "global.h"
 #include "siirtc.h"
 
-void Platform_StoreSaveFile(void);
 void Platform_FlushSaveIfDirty(void);
 #ifdef PORTABLE
 void Platform_ForceFlushSave(void);

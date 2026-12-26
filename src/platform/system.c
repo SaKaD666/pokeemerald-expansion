@@ -10,7 +10,6 @@ unsigned char PLTT[PLTT_SIZE] __attribute__ ((aligned (4)));
 unsigned char VRAM_[VRAM_SIZE] __attribute__ ((aligned (4)));
 unsigned char OAM[OAM_SIZE] __attribute__ ((aligned (4)));
 struct SoundInfo *SOUND_INFO_PTR;
-extern bool8 gSoundInit;
 
 extern void (*const gIntrTable[])(void);
 
@@ -18,19 +17,10 @@ void RunDMAsAndVBlank(void)
 {
 	REG_DISPSTAT |= INTR_FLAG_VBLANK;
 
-	RunDMAs(DMA_HBLANK);
+	RunDMAs(DMA_VBLANK);
 
 	if (REG_IME && (REG_IE & INTR_FLAG_VBLANK) && (REG_DISPSTAT & DISPSTAT_VBLANK_INTR))
 		gIntrTable[4]();
 	REG_DISPSTAT &= ~INTR_FLAG_VBLANK;
-}
-
-void AudioUpdate(void)
-{
-	if (gSoundInit == FALSE)
-		return;
-
-	m4aSoundMain();
-	m4aSoundVSync();
 }
 #endif

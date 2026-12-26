@@ -33,8 +33,6 @@ void SoftReset(u32 resetFlags)
     exit(0);
 }
 void ReInitializeEWRAM(void) {}
-char __iwram_end[1];
-char __rom_end[1];
 void gInitialMainCB2(void)
 {
     CB2_InitCopyrightScreenAfterBootup();

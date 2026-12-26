@@ -12,7 +12,7 @@ static u32 DecodeDmaCount(int dmaNum, u32 control)
     return count;
 }
 
-struct DMATransfer {
+static struct DMATransfer {
     union {
         const void *src;
         const u16 *src16;
@@ -27,7 +27,7 @@ struct DMATransfer {
     u16 control;
 } DMAList[DMA_COUNT];
 
-struct DMATransfer DMASet[DMA_COUNT];
+static struct DMATransfer DMASet[DMA_COUNT];
 
 bool Dma_HasActiveHBlank(void)
 {

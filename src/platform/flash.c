@@ -242,15 +242,6 @@ void Platform_ForceFlushSave(void)
 {
     if (!sFlashDirty)
         return;
-    if (FlashStoreToFile())
-    {
-        sFlashDirty = false;
-        sFlashFlushDelay = 0;
-    }
-}
-
-void Platform_StoreSaveFile(void)
-{
     FlashStoreToFile();
 }
 #endif
