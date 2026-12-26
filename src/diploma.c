@@ -7,6 +7,9 @@
 #include "task.h"
 #include "malloc.h"
 #include "decompress.h"
+#ifdef PORTABLE
+#include "dma3.h"
+#endif
 #include "bg.h"
 #include "window.h"
 #include "string_util.h"
@@ -79,7 +82,11 @@ void CB2_ShowDiploma(void)
     ResetTempTileDataBuffers();
     DecompressAndCopyTileDataToVram(1, &sDiplomaTiles, 0, 0, 0);
     while (FreeTempTileDataBuffersIfPossible())
-        ;
+    {
+#ifdef PORTABLE
+        ProcessDma3Requests();
+#endif
+    }
     DecompressDataWithHeaderWram(sDiplomaTilemap, sDiplomaTilemapPtr);
     CopyBgTilemapBufferToVram(1);
     DisplayDiplomaText();

@@ -9,6 +9,9 @@
 #include "credits_frlg.h"
 #include "clock.h"
 #include "dexnav.h"
+#ifdef PORTABLE
+#include "dma3.h"
+#endif
 #include "event_data.h"
 #include "event_object_movement.h"
 #include "event_scripts.h"
@@ -2542,7 +2545,12 @@ static bool32 ReturnToFieldLink(u8 *state)
 
 static void DoMapLoadLoop(u8 *state)
 {
-    while (!LoadMapInStepsLocal(state, FALSE));
+    while (!LoadMapInStepsLocal(state, FALSE))
+    {
+#ifdef PORTABLE
+        ProcessDma3Requests();
+#endif
+    }
 }
 
 static void ResetMirageTowerAndSaveBlockPtrs(void)
