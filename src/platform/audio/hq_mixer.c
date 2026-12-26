@@ -2,6 +2,7 @@
 
 #include <stddef.h>
 #include <stdio.h>
+#include <string.h>
 #include "global.h"
 #include "gba/m4a_internal.h"
 #include "music_player.h"
@@ -10,6 +11,7 @@
 #include "cgb_audio.h"
 #include "platform/audio_config.h"
 #include "platform/audio/hq_mixer.h"
+#include "platform/audio/hq_reverb.h"
 
 _Static_assert(sizeof(struct MixerSource) == sizeof(struct SoundChannel),
                "MixerSource / SoundChannel layout mismatch");
@@ -18,23 +20,60 @@ _Static_assert(sizeof(struct SoundMixerState) == sizeof(struct SoundInfo),
 _Static_assert(offsetof(struct SoundMixerState, outBuffer) == offsetof(struct SoundInfo, pcmBuffer),
                "SoundMixerState.outBuffer / SoundInfo.pcmBuffer offset mismatch");
 
-#define VCOUNT_VBLANK 160
+#define VCOUNT_VBLANK   160
 #define TOTAL_SCANLINES 228
 
-static inline void GenerateAudio(struct SoundMixerState *mixer, struct MixerSource *chan, struct WaveData2 *wav, float *outBuffer, u16 samplesPerFrame, float sampleRateReciprocal);
+// Parallel per-channel state (preserves SoundChannel / MixerSource ABI untouched).
+struct HqChannelState
+{
+    bool8 hasLooped;
+};
+
+static struct HqChannelState sHqChans[MAX_SAMPLE_CHANNELS];
+
+static inline float Hermite4(float t, float y0, float y1, float y2, float y3)
+{
+    float c0 = y1;
+    float c1 = 0.5f * (y2 - y0);
+    float c2 = y0 - 2.5f * y1 + 2.0f * y2 - 0.5f * y3;
+    float c3 = 0.5f * (y3 - y0) + 1.5f * (y1 - y2);
+    return ((c3 * t + c2) * t + c1) * t + c0;
+}
+
+static inline s32 WrapSampleIndexForward(s32 idx, u32 wavSize, u32 loopStart, s32 loopLen)
+{
+    if (idx < (s32)wavSize)
+        return idx;
+    if (loopLen > 0)
+        return (s32)(loopStart + ((u32)(idx - (s32)loopStart) % (u32)loopLen));
+    return (s32)(wavSize - 1);
+}
+
+static inline s32 PrevSampleIndex(s32 idx, u32 wavSize, u32 loopStart, s32 loopLen, bool8 hasLooped)
+{
+    if (loopLen > 0 && hasLooped && idx <= (s32)loopStart)
+        return (s32)(wavSize - 1);
+    return (idx > 0) ? (idx - 1) : 0;
+}
+
+static inline void GenerateAudio(struct SoundMixerState *mixer, struct MixerSource *chan, struct HqChannelState *hqChan, struct WaveData2 *wav, float *outBuffer, u16 samplesPerFrame, float sampleRateReciprocal);
 static void SampleMixer(struct SoundMixerState *mixer, u32 scanlineLimit, u16 samplesPerFrame, float *outBuffer, u8 dmaCounter, u16 maxBufSize);
-static inline bool32 TickEnvelope(struct MixerSource *chan, struct WaveData2 *wav);
-static void GeneratePokemonSampleAudio(struct SoundMixerState *mixer, struct MixerSource *chan, s8 *current, float *outBuffer, u16 samplesPerFrame, float sampleRateReciprocal, s32 samplesLeftInWav, signed envR, signed envL, s32 loopLen);
+static inline bool32 TickEnvelope(struct MixerSource *chan, struct HqChannelState *hqChan, struct WaveData2 *wav);
+static void GeneratePokemonSampleAudio(struct SoundMixerState *mixer, struct MixerSource *chan, struct HqChannelState *hqChan, s8 *current, float *outBuffer, u16 samplesPerFrame, float sampleRateReciprocal, s32 samplesLeftInWav, signed envR, signed envL, s32 loopLen);
 static s8 DecodeBdPcmSample(struct MixerSource *chan, u32 current);
 
 extern void CgbSound(void);
 
 void HqAudio_Init(void)
 {
+    memset(sHqChans, 0, sizeof(sHqChans));
+    HqReverb_Init();
 }
 
 void HqAudio_Clear(void)
 {
+    memset(sHqChans, 0, sizeof(sHqChans));
+    HqReverb_Clear();
 }
 
 void CgbMixerFrame(void)
@@ -78,39 +117,15 @@ void RunMixerFrame(void)
 
 static void SampleMixer(struct SoundMixerState *mixer, u32 scanlineLimit, u16 samplesPerFrame, float *outBuffer, u8 dmaCounter, u16 maxBufSize)
 {
+    (void)dmaCounter;
     (void)maxBufSize;
-    u32 reverb = mixer->reverb;
-    if (reverb)
-    {
-        float *tmp1 = outBuffer;
-        float *tmp2;
-        if (dmaCounter == 2)
-            tmp2 = mixer->outBuffer;
-        else
-            tmp2 = outBuffer + samplesPerFrame * 2;
 
-        uf16 i = 0;
-        do
-        {
-            float s = tmp1[0] + tmp1[1] + tmp2[0] + tmp2[1];
-            s *= ((float)reverb / 512.0f);
-            tmp1[0] = tmp1[1] = s;
-            tmp1 += 2;
-            tmp2 += 2;
-        }
-        while (++i < samplesPerFrame);
-    }
-    else
-    {
-        for (int i = 0; i < samplesPerFrame; i++)
-        {
-            float *dst = &outBuffer[i * 2];
-            dst[1] = dst[0] = 0.0f;
-        }
-    }
+    memset(outBuffer, 0, (size_t)samplesPerFrame * 2 * sizeof(float));
 
     float sampleRateReciprocal = mixer->sampleRateReciprocal;
     sf8 numChans = mixer->numChans;
+    if (numChans > MAX_SAMPLE_CHANNELS)
+        numChans = MAX_SAMPLE_CHANNELS;
     struct MixerSource *chan = mixer->chans;
 
     for (int i = 0; i < numChans; i++, chan++)
@@ -123,22 +138,26 @@ static void SampleMixer(struct SoundMixerState *mixer, u32 scanlineLimit, u16 sa
             if (vcount < VCOUNT_VBLANK)
                 vcount += TOTAL_SCANLINES;
             if (vcount >= scanlineLimit)
-                goto returnEarly;
+                goto applyReverb;
         }
 
-        if (TickEnvelope(chan, wav))
-            GenerateAudio(mixer, chan, wav, outBuffer, samplesPerFrame, sampleRateReciprocal);
+        if (TickEnvelope(chan, &sHqChans[i], wav))
+            GenerateAudio(mixer, chan, &sHqChans[i], wav, outBuffer, samplesPerFrame, sampleRateReciprocal);
     }
 
-returnEarly:
+applyReverb:
+    HqReverb_Process(outBuffer, samplesPerFrame, mixer->reverb);
     mixer->lockStatus = MIXER_UNLOCKED;
 }
 
-static inline bool32 TickEnvelope(struct MixerSource *chan, struct WaveData2 *wav)
+static inline bool32 TickEnvelope(struct MixerSource *chan, struct HqChannelState *hqChan, struct WaveData2 *wav)
 {
     u8 status = chan->status;
     if ((status & 0xC7) == 0)
+    {
+        hqChan->hasLooped = FALSE;
         return FALSE;
+    }
 
     u8 env = 0;
     if ((status & 0x80) == 0)
@@ -151,6 +170,7 @@ static inline bool32 TickEnvelope(struct MixerSource *chan, struct WaveData2 *wa
             if (chan->echoVol <= 0)
             {
                 chan->status = 0;
+                hqChan->hasLooped = FALSE;
                 return FALSE;
             }
             return TRUE;
@@ -166,6 +186,7 @@ static inline bool32 TickEnvelope(struct MixerSource *chan, struct WaveData2 *wa
             else if (echoVol == 0)
             {
                 chan->status = 0;
+                hqChan->hasLooped = FALSE;
                 return FALSE;
             }
             else
@@ -187,6 +208,7 @@ static inline bool32 TickEnvelope(struct MixerSource *chan, struct WaveData2 *wa
                     if (chan->echoVol == 0)
                     {
                         chan->status = 0;
+                        hqChan->hasLooped = FALSE;
                         return FALSE;
                     }
                     else
@@ -225,10 +247,12 @@ static inline bool32 TickEnvelope(struct MixerSource *chan, struct WaveData2 *wa
     else if (status & 0x40)
     {
         chan->status = 0;
+        hqChan->hasLooped = FALSE;
         return FALSE;
     }
     else
     {
+        hqChan->hasLooped = FALSE;
         chan->status = 3;
 #ifdef POKEMON_EXTENSIONS
         chan->current = wav->data + chan->ct;
@@ -245,11 +269,12 @@ static inline bool32 TickEnvelope(struct MixerSource *chan, struct WaveData2 *wa
     }
 }
 
-static inline void GenerateAudio(struct SoundMixerState *mixer, struct MixerSource *chan, struct WaveData2 *wav, float *outBuffer, u16 samplesPerFrame, float sampleRateReciprocal)
+static inline void GenerateAudio(struct SoundMixerState *mixer, struct MixerSource *chan, struct HqChannelState *hqChan, struct WaveData2 *wav, float *outBuffer, u16 samplesPerFrame, float sampleRateReciprocal)
 {
     if (wav == NULL || chan->wav == NULL || chan->current == NULL || wav->size == 0 || chan->ct <= 0)
     {
         chan->status = 0;
+        hqChan->hasLooped = FALSE;
         return;
     }
     uf8 v = chan->envelopeVol * (mixer->masterVol + 1) / 16U;
@@ -257,10 +282,10 @@ static inline void GenerateAudio(struct SoundMixerState *mixer, struct MixerSour
     chan->envelopeVolL = chan->leftVol * v / 256U;
 
     s32 loopLen = 0;
-    s8 *loopStart = NULL;
+    u32 loopStartIdx = 0;
     if ((chan->status & 0x10) && wav->size > wav->loopStart)
     {
-        loopStart = wav->data + wav->loopStart;
+        loopStartIdx = wav->loopStart;
         loopLen = (s32)(wav->size - wav->loopStart);
     }
     s32 samplesLeftInWav = chan->ct;
@@ -270,11 +295,15 @@ static inline void GenerateAudio(struct SoundMixerState *mixer, struct MixerSour
 #ifdef POKEMON_EXTENSIONS
     if (chan->type & 0x30)
     {
-        GeneratePokemonSampleAudio(mixer, chan, current, outBuffer, samplesPerFrame, sampleRateReciprocal, samplesLeftInWav, envR, envL, loopLen);
+        GeneratePokemonSampleAudio(mixer, chan, hqChan, current, outBuffer, samplesPerFrame, sampleRateReciprocal, samplesLeftInWav, envR, envL, loopLen);
     }
     else
 #endif
     {
+        const s8 *data = wav->data;
+        const u32 wavSize = wav->size;
+        const float gainR = (float)envR / 32768.0f;
+        const float gainL = (float)envL / 32768.0f;
         float finePos = chan->fw;
         // On GBA hardware (SOUND_MODE_FREQ_13379), TONEDATA_TYPE_FIX (bit 3) plays 1:1 at 13379 Hz
         // without pitch transposition. Resample from GBA_NATIVE_MIXER_RATE to output sampleRate (48 kHz).
@@ -282,79 +311,93 @@ static inline void GenerateAudio(struct SoundMixerState *mixer, struct MixerSour
             ? (GBA_NATIVE_MIXER_RATE * sampleRateReciprocal)
             : (chan->freq * sampleRateReciprocal);
 
-        sf16 b = current[0];
-        sf16 nextSample = (samplesLeftInWav > 1) ? current[1] : ((loopLen > 0) ? loopStart[0] : b);
-        sf16 m = nextSample - b;
-        current += 1;
+        s32 idx = (s32)(current - data);
+        if (idx < 0 || idx >= (s32)wavSize)
+        {
+            chan->status = 0;
+            hqChan->hasLooped = FALSE;
+            return;
+        }
+
+        bool8 hasLooped = hqChan->hasLooped;
+        float y0 = (float)data[PrevSampleIndex(idx, wavSize, loopStartIdx, loopLen, hasLooped)];
+        float y1 = (float)data[idx];
+        float y2 = (float)data[WrapSampleIndexForward(idx + 1, wavSize, loopStartIdx, loopLen)];
+        float y3 = (float)data[WrapSampleIndexForward(idx + 2, wavSize, loopStartIdx, loopLen)];
 
         for (u16 i = 0; i < samplesPerFrame; i++, outBuffer += 2)
         {
-            float sample = (finePos * m) + b;
+            float sample = Hermite4(finePos, y0, y1, y2, y3);
 
-            outBuffer[1] += (sample * envR) / 32768.0f;
-            outBuffer[0] += (sample * envL) / 32768.0f;
+            outBuffer[1] += sample * gainR;
+            outBuffer[0] += sample * gainL;
 
             finePos += romSamplesPerOutputSample;
-            u32 newCoarsePos = (u32)finePos;
-            if (newCoarsePos != 0)
+            u32 step = (u32)finePos;
+            if (step != 0)
             {
-                finePos -= (int)finePos;
-                samplesLeftInWav -= (s32)newCoarsePos;
+                finePos -= (float)step;
+                samplesLeftInWav -= (s32)step;
                 if (samplesLeftInWav <= 0)
                 {
                     if (loopLen > 0)
                     {
-                        current = loopStart;
-                        newCoarsePos = (u32)(-samplesLeftInWav);
-                        samplesLeftInWav += loopLen;
-                        while (samplesLeftInWav <= 0)
-                        {
-                            newCoarsePos -= (u32)loopLen;
-                            samplesLeftInWav += loopLen;
-                        }
-                        b = current[newCoarsePos];
-                        nextSample = (samplesLeftInWav > 1) ? current[newCoarsePos + 1] : loopStart[0];
-                        m = nextSample - b;
-                        current += newCoarsePos + 1;
+                        u32 overshoot = (u32)(-samplesLeftInWav);
+                        overshoot %= (u32)loopLen;
+                        idx = (s32)(loopStartIdx + overshoot);
+                        samplesLeftInWav = loopLen - (s32)overshoot;
+                        hasLooped = TRUE;
                     }
                     else
                     {
                         chan->status = 0;
+                        hqChan->hasLooped = FALSE;
                         return;
                     }
                 }
                 else
                 {
-                    b = current[newCoarsePos - 1];
-                    nextSample = (samplesLeftInWav > 1) ? current[newCoarsePos] : ((loopLen > 0) ? loopStart[0] : b);
-                    m = nextSample - b;
-                    current += newCoarsePos;
+                    idx += (s32)step;
+                    if (idx >= (s32)wavSize)
+                        idx = (s32)(wavSize - 1);
                 }
+
+                y0 = (float)data[PrevSampleIndex(idx, wavSize, loopStartIdx, loopLen, hasLooped)];
+                y1 = (float)data[idx];
+                y2 = (float)data[WrapSampleIndexForward(idx + 1, wavSize, loopStartIdx, loopLen)];
+                y3 = (float)data[WrapSampleIndexForward(idx + 2, wavSize, loopStartIdx, loopLen)];
             }
         }
 
+        hqChan->hasLooped = hasLooped;
         chan->fw = finePos;
         chan->ct = samplesLeftInWav;
-        chan->current = current - 1;
+        chan->current = (s8 *)(data + idx);
     }
 }
 
-static void GeneratePokemonSampleAudio(struct SoundMixerState *mixer, struct MixerSource *chan, s8 *current, float *outBuffer, u16 samplesPerFrame, float sampleRateReciprocal, s32 samplesLeftInWav, signed envR, signed envL, s32 loopLen)
+static void GeneratePokemonSampleAudio(struct SoundMixerState *mixer, struct MixerSource *chan, struct HqChannelState *hqChan, s8 *current, float *outBuffer, u16 samplesPerFrame, float sampleRateReciprocal, s32 samplesLeftInWav, signed envR, signed envL, s32 loopLen)
 {
     (void)mixer;
     struct WaveData *wav = chan->wav;
-    if (wav == NULL || current == NULL)
+    if (wav == NULL || current == NULL || wav->size == 0)
     {
         chan->status = 0;
+        hqChan->hasLooped = FALSE;
         return;
     }
+    const u32 wavSize = wav->size;
+    const u32 loopStartIdx = wav->loopStart;
+    const float gainR = (float)envR / 32768.0f;
+    const float gainL = (float)envL / 32768.0f;
+
     float finePos = chan->fw;
     if ((chan->status & 0x20) == 0)
     {
         chan->status |= 0x20;
         if (chan->type & 0x10)
         {
-            s8 *waveEnd = wav->data + wav->size;
+            s8 *waveEnd = wav->data + wavSize;
             current = wav->data + (waveEnd - current);
             chan->current = current;
         }
@@ -367,162 +410,163 @@ static void GeneratePokemonSampleAudio(struct SoundMixerState *mixer, struct Mix
     float romSamplesPerOutputSample = (chan->type & 8)
         ? (GBA_NATIVE_MIXER_RATE * sampleRateReciprocal)
         : (chan->freq * sampleRateReciprocal);
+
     if (wav->type != 0)
     {
         chan->blockCount = 0xFF000000;
         if (chan->type & 0x10)
         {
-            current -= 1;
-            if ((intptr_t)current < 0)
+            s32 idx = (s32)((intptr_t)current - 1);
+            if (idx < 0 || idx >= (s32)wavSize)
             {
                 chan->status = 0;
+                hqChan->hasLooped = FALSE;
                 return;
             }
-            sf16 b = DecodeBdPcmSample(chan, (uintptr_t)current);
-            sf16 m = ((uintptr_t)current > 0) ? (DecodeBdPcmSample(chan, (uintptr_t)current - 1) - b) : 0;
+            float y0 = (float)DecodeBdPcmSample(chan, (u32)((idx + 1 < (s32)wavSize) ? (idx + 1) : idx));
+            float y1 = (float)DecodeBdPcmSample(chan, (u32)idx);
+            float y2 = (float)DecodeBdPcmSample(chan, (u32)((idx > 0) ? (idx - 1) : 0));
+            float y3 = (float)DecodeBdPcmSample(chan, (u32)((idx > 1) ? (idx - 2) : 0));
 
             for (u16 i = 0; i < samplesPerFrame; i++, outBuffer += 2)
             {
-                float sample = (finePos * m) + b;
+                float sample = Hermite4(finePos, y0, y1, y2, y3);
 
-                outBuffer[1] += (sample * envR) / 32768.0f;
-                outBuffer[0] += (sample * envL) / 32768.0f;
+                outBuffer[1] += sample * gainR;
+                outBuffer[0] += sample * gainL;
 
                 finePos += romSamplesPerOutputSample;
-                int newCoarsePos = finePos;
-                if (newCoarsePos != 0)
+                s32 step = (s32)finePos;
+                if (step != 0)
                 {
-                    finePos -= (int)finePos;
-                    samplesLeftInWav -= newCoarsePos;
-                    if (samplesLeftInWav <= 0)
+                    finePos -= (float)step;
+                    samplesLeftInWav -= step;
+                    idx -= step;
+                    if (samplesLeftInWav <= 0 || idx < 0)
                     {
                         chan->status = 0;
-                        break;
+                        hqChan->hasLooped = FALSE;
+                        return;
                     }
-                    else
-                    {
-                        current -= newCoarsePos;
-                        if ((intptr_t)current < 0)
-                        {
-                            chan->status = 0;
-                            break;
-                        }
-                        b = DecodeBdPcmSample(chan, (uintptr_t)current);
-                        m = ((uintptr_t)current > 0) ? (DecodeBdPcmSample(chan, (uintptr_t)current - 1) - b) : 0;
-                    }
+                    y0 = (float)DecodeBdPcmSample(chan, (u32)((idx + 1 < (s32)wavSize) ? (idx + 1) : idx));
+                    y1 = (float)DecodeBdPcmSample(chan, (u32)idx);
+                    y2 = (float)DecodeBdPcmSample(chan, (u32)((idx > 0) ? (idx - 1) : 0));
+                    y3 = (float)DecodeBdPcmSample(chan, (u32)((idx > 1) ? (idx - 2) : 0));
                 }
             }
 
             chan->fw = finePos;
             chan->ct = samplesLeftInWav;
-            chan->current = current + 1;
+            chan->current = (s8 *)(intptr_t)(idx + 1);
         }
         else
         {
-            sf16 b = DecodeBdPcmSample(chan, (uintptr_t)current);
-            sf16 m = DecodeBdPcmSample(chan, (uintptr_t)current + 1) - b;
-            current += 1;
+            s32 idx = (s32)(uintptr_t)current;
+            if (idx < 0 || idx >= (s32)wavSize)
+            {
+                chan->status = 0;
+                hqChan->hasLooped = FALSE;
+                return;
+            }
+            bool8 hasLooped = hqChan->hasLooped;
+            float y0 = (float)DecodeBdPcmSample(chan, (u32)PrevSampleIndex(idx, wavSize, loopStartIdx, loopLen, hasLooped));
+            float y1 = (float)DecodeBdPcmSample(chan, (u32)idx);
+            float y2 = (float)DecodeBdPcmSample(chan, (u32)WrapSampleIndexForward(idx + 1, wavSize, loopStartIdx, loopLen));
+            float y3 = (float)DecodeBdPcmSample(chan, (u32)WrapSampleIndexForward(idx + 2, wavSize, loopStartIdx, loopLen));
 
             for (u16 i = 0; i < samplesPerFrame; i++, outBuffer += 2)
             {
-                float sample = (finePos * m) + b;
+                float sample = Hermite4(finePos, y0, y1, y2, y3);
 
-                outBuffer[1] += (sample * envR) / 32768.0f;
-                outBuffer[0] += (sample * envL) / 32768.0f;
+                outBuffer[1] += sample * gainR;
+                outBuffer[0] += sample * gainL;
 
                 finePos += romSamplesPerOutputSample;
-                u32 newCoarsePos = finePos;
-                if (newCoarsePos != 0)
+                u32 step = (u32)finePos;
+                if (step != 0)
                 {
-                    finePos -= (int)finePos;
-                    samplesLeftInWav -= newCoarsePos;
+                    finePos -= (float)step;
+                    samplesLeftInWav -= (s32)step;
                     if (samplesLeftInWav <= 0)
                     {
                         if (loopLen > 0)
                         {
-                            current = (s8 *)(uintptr_t)chan->wav->loopStart;
-                            newCoarsePos = -samplesLeftInWav;
-                            samplesLeftInWav += loopLen;
-                            while (samplesLeftInWav <= 0)
-                            {
-                                newCoarsePos -= loopLen;
-                                samplesLeftInWav += loopLen;
-                            }
-                            current += newCoarsePos;
-                            b = DecodeBdPcmSample(chan, (uintptr_t)current);
-                            m = DecodeBdPcmSample(chan, (uintptr_t)current + 1) - b;
-                            current += 1;
+                            u32 overshoot = (u32)(-samplesLeftInWav) % (u32)loopLen;
+                            idx = (s32)(loopStartIdx + overshoot);
+                            samplesLeftInWav = loopLen - (s32)overshoot;
+                            hasLooped = TRUE;
                         }
                         else
                         {
                             chan->status = 0;
+                            hqChan->hasLooped = FALSE;
                             return;
                         }
                     }
                     else
                     {
-                        current += newCoarsePos - 1;
-                        b = DecodeBdPcmSample(chan, (uintptr_t)current);
-                        m = DecodeBdPcmSample(chan, (uintptr_t)current + 1) - b;
-                        current += 1;
+                        idx += (s32)step;
+                        if (idx >= (s32)wavSize)
+                            idx = (s32)(wavSize - 1);
                     }
+                    y0 = (float)DecodeBdPcmSample(chan, (u32)PrevSampleIndex(idx, wavSize, loopStartIdx, loopLen, hasLooped));
+                    y1 = (float)DecodeBdPcmSample(chan, (u32)idx);
+                    y2 = (float)DecodeBdPcmSample(chan, (u32)WrapSampleIndexForward(idx + 1, wavSize, loopStartIdx, loopLen));
+                    y3 = (float)DecodeBdPcmSample(chan, (u32)WrapSampleIndexForward(idx + 2, wavSize, loopStartIdx, loopLen));
                 }
             }
 
+            hqChan->hasLooped = hasLooped;
             chan->fw = finePos;
             chan->ct = samplesLeftInWav;
-            chan->current = current - 1;
+            chan->current = (s8 *)(uintptr_t)idx;
         }
     }
-    else
+    else if (chan->type & 0x10)
     {
-        if (chan->type & 0x10)
+        const s8 *data = wav->data;
+        s32 idx = (s32)(current - data) - 1;
+        if (idx < 0 || idx >= (s32)wavSize)
         {
-            current -= 1;
-            if (current < wav->data)
-            {
-                chan->status = 0;
-                return;
-            }
-            sf16 b = current[0];
-            sf16 m = (current > wav->data) ? (current[-1] - b) : 0;
-
-            for (u16 i = 0; i < samplesPerFrame; i++, outBuffer += 2)
-            {
-                float sample = (finePos * m) + b;
-
-                outBuffer[1] += (sample * envR) / 32768.0f;
-                outBuffer[0] += (sample * envL) / 32768.0f;
-
-                finePos += romSamplesPerOutputSample;
-                int newCoarsePos = finePos;
-                if (newCoarsePos != 0)
-                {
-                    finePos -= (int)finePos;
-                    samplesLeftInWav -= newCoarsePos;
-                    if (samplesLeftInWav <= 0)
-                    {
-                        chan->status = 0;
-                        break;
-                    }
-                    else
-                    {
-                        current -= newCoarsePos;
-                        if (current < wav->data)
-                        {
-                            chan->status = 0;
-                            break;
-                        }
-                        b = current[0];
-                        m = (current > wav->data) ? (current[-1] - b) : 0;
-                    }
-                }
-            }
-
-            chan->fw = finePos;
-            chan->ct = samplesLeftInWav;
-            chan->current = current + 1;
+            chan->status = 0;
+            hqChan->hasLooped = FALSE;
+            return;
         }
+        float y0 = (float)data[(idx + 1 < (s32)wavSize) ? (idx + 1) : idx];
+        float y1 = (float)data[idx];
+        float y2 = (float)data[(idx > 0) ? (idx - 1) : 0];
+        float y3 = (float)data[(idx > 1) ? (idx - 2) : 0];
+
+        for (u16 i = 0; i < samplesPerFrame; i++, outBuffer += 2)
+        {
+            float sample = Hermite4(finePos, y0, y1, y2, y3);
+
+            outBuffer[1] += sample * gainR;
+            outBuffer[0] += sample * gainL;
+
+            finePos += romSamplesPerOutputSample;
+            s32 step = (s32)finePos;
+            if (step != 0)
+            {
+                finePos -= (float)step;
+                samplesLeftInWav -= step;
+                idx -= step;
+                if (samplesLeftInWav <= 0 || idx < 0)
+                {
+                    chan->status = 0;
+                    hqChan->hasLooped = FALSE;
+                    return;
+                }
+                y0 = (float)data[(idx + 1 < (s32)wavSize) ? (idx + 1) : idx];
+                y1 = (float)data[idx];
+                y2 = (float)data[(idx > 0) ? (idx - 1) : 0];
+                y3 = (float)data[(idx > 1) ? (idx - 2) : 0];
+            }
+        }
+
+        chan->fw = finePos;
+        chan->ct = samplesLeftInWav;
+        chan->current = (s8 *)(data + idx + 1);
     }
 }
 

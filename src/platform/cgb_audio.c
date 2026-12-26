@@ -12,6 +12,13 @@ u8 apuCycle;
 u32 sampleRate;
 u16 lfsrMax[2];
 float ch4Samples;
+#ifdef AUDIO_BACKEND_HQ
+// Gentle 1-pole low-pass (~9 kHz @ 48 kHz) to soften CGB staircase aliasing
+// while preserving crisp chiptune harmonics.
+#define HQ_CGB_LP_ALPHA 0.69f
+static float sCgbLpL;
+static float sCgbLpR;
+#endif
 
 void cgb_audio_init(u32 rate){
     gb.ch1Freq = 0;
@@ -40,6 +47,10 @@ void cgb_audio_init(u32 rate){
     lfsrMax[0] = 0x8000;
     lfsrMax[1] = 0x80;
     ch4Samples = 0.0f;
+#ifdef AUDIO_BACKEND_HQ
+    sCgbLpL = 0.0f;
+    sCgbLpR = 0.0f;
+#endif
 }
 
 
@@ -249,8 +260,17 @@ void cgb_audio_generate(u16 samplesPerFrame){
                 if(REG_NR51 & 0x08) outputR += gb.Vol[3] * sample / 15.0f;
             }
         }
+#ifdef AUDIO_BACKEND_HQ
+        float rawL = outputL * 0.25f;
+        float rawR = outputR * 0.25f;
+        sCgbLpL += HQ_CGB_LP_ALPHA * (rawL - sCgbLpL);
+        sCgbLpR += HQ_CGB_LP_ALPHA * (rawR - sCgbLpR);
+        outBuffer[0] = sCgbLpL;
+        outBuffer[1] = sCgbLpR;
+#else
         outBuffer[0] = outputL / 4.0f;
         outBuffer[1] = outputR / 4.0f;
+#endif
     }
 }
 

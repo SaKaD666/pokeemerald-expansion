@@ -806,7 +806,11 @@ void m4aSoundVSync(void)
 
         for(u32 i = 0; i < samplesPerFrame; i++)
         {
+#ifdef AUDIO_BACKEND_HQ
+            audioBuffer[i] = SoftClipAudio(m4aBuffer[i] * HQ_AUDIO_M4A_GAIN + cgbBuffer[i] * HQ_AUDIO_CGB_GAIN);
+#else
             audioBuffer[i] = SoftClipAudio(m4aBuffer[i] + cgbBuffer[i]);
+#endif
         }
 
         Platform_QueueAudio(audioBuffer, samplesPerFrame * sizeof(float));
