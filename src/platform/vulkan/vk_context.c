@@ -692,8 +692,6 @@ static bool CreateSwapchain(bool createRenderPass)
 
     u32 drawW = 0, drawH = 0;
     Platform_VkGetDrawableSize(&drawW, &drawH);
-    sVk.lastDrawableW = drawW;
-    sVk.lastDrawableH = drawH;
 
     VkExtent2D extent;
     if (caps.currentExtent.width != UINT32_MAX)
@@ -718,6 +716,11 @@ static bool CreateSwapchain(bool createRenderPass)
     {
         sVk.swapchainExtent = extent;
         sVk.needsRecreate = true;
+        if (createRenderPass)
+        {
+            fprintf(stderr, "vk: initial swapchain extent is 0x0\n");
+            return false;
+        }
         return true;
     }
 
@@ -775,7 +778,10 @@ static bool CreateSwapchain(bool createRenderPass)
     vkGetSwapchainImagesKHR(sVk.device, sVk.swapchain, &sVk.swapchainImageCount, sVk.swapchainImages);
 
     if (createRenderPass && !CreateRenderPass())
+    {
+        DestroySwapchainResources();
         return false;
+    }
 
     for (u32 i = 0; i < sVk.swapchainImageCount; i++)
     {
@@ -796,6 +802,7 @@ static bool CreateSwapchain(bool createRenderPass)
         if (res != VK_SUCCESS)
         {
             fprintf(stderr, "vk: vkCreateImageView(swapchain) failed (%d)\n", (int)res);
+            DestroySwapchainResources();
             return false;
         }
 
@@ -812,6 +819,7 @@ static bool CreateSwapchain(bool createRenderPass)
         if (res != VK_SUCCESS)
         {
             fprintf(stderr, "vk: vkCreateFramebuffer failed (%d)\n", (int)res);
+            DestroySwapchainResources();
             return false;
         }
 
@@ -820,6 +828,7 @@ static bool CreateSwapchain(bool createRenderPass)
         if (res != VK_SUCCESS)
         {
             fprintf(stderr, "vk: vkCreateSemaphore(renderFinished) failed (%d)\n", (int)res);
+            DestroySwapchainResources();
             return false;
         }
     }
@@ -827,6 +836,8 @@ static bool CreateSwapchain(bool createRenderPass)
     for (u32 i = 0; i < VK_MAX_SWAP_IMAGES; i++)
         sVk.imagesInFlight[i] = VK_NULL_HANDLE;
 
+    sVk.lastDrawableW = drawW;
+    sVk.lastDrawableH = drawH;
     sVk.needsRecreate = false;
     return true;
 }
@@ -843,7 +854,15 @@ static bool RecreateSwapchain(void)
 
     vkDeviceWaitIdle(sVk.device);
     DestroySwapchainResources();
-    return CreateSwapchain(false) && !sVk.needsRecreate;
+    if (!CreateSwapchain(false))
+    {
+        DestroySwapchainResources();
+        sVk.lastDrawableW = 0;
+        sVk.lastDrawableH = 0;
+        sVk.needsRecreate = true;
+        return false;
+    }
+    return !sVk.needsRecreate;
 }
 
 static bool CreateFrameResources(void)
@@ -1778,20 +1797,15 @@ void Video_PresentPpuFrame(void)
 
     if (drawW == 0 || drawH == 0)
         return;
-    if (sVk.needsRecreate || drawW != sVk.lastDrawableW || drawH != sVk.lastDrawableH)
+    if (sVk.needsRecreate || drawW != sVk.lastDrawableW || drawH != sVk.lastDrawableH || sVk.swapchain == VK_NULL_HANDLE)
     {
-        if (!RecreateSwapchain())
-            return;
-    }
-
-    if (sVk.swapchain == VK_NULL_HANDLE)
-    {
-        RecreateSwapchain();
-        if (sVk.swapchain == VK_NULL_HANDLE)
+        if (!RecreateSwapchain() || sVk.swapchain == VK_NULL_HANDLE)
             return;
     }
 
     u32 f = sVk.currentFrame;
+    if (sVk.inFlight[f] == VK_NULL_HANDLE || sVk.imageAvailable[f] == VK_NULL_HANDLE)
+        return;
     vkWaitForFences(sVk.device, 1, &sVk.inFlight[f], VK_TRUE, UINT64_MAX);
 
 #ifdef VK_PERF_LOG
@@ -1944,7 +1958,17 @@ void Video_PresentPpuFrame(void)
     if (res != VK_SUCCESS)
     {
         fprintf(stderr, "vk: vkQueueSubmit failed (%d)\n", (int)res);
+        vkDeviceWaitIdle(sVk.device);
         ResetDeadFence(f);
+        if (sVk.imageAvailable[f] != VK_NULL_HANDLE)
+        {
+            vkDestroySemaphore(sVk.device, sVk.imageAvailable[f], NULL);
+            sVk.imageAvailable[f] = VK_NULL_HANDLE;
+        }
+        VkSemaphoreCreateInfo semInfo = { .sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO };
+        if (vkCreateSemaphore(sVk.device, &semInfo, NULL, &sVk.imageAvailable[f]) != VK_SUCCESS)
+            fprintf(stderr, "vk: failed recreating imageAvailable semaphore %u after submit error\n", f);
+        sVk.needsRecreate = true;
         return;
     }
 
