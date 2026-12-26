@@ -3,6 +3,7 @@
 
 #ifdef PORTABLE
 #include "global.h"
+#include "platform/audio_config.h"
 #include "music_player.h"
 #endif
 #include "gba/gba.h"
@@ -182,7 +183,7 @@ struct SoundChannel
 #ifndef PORTABLE
 #define PCM_DMA_BUF_SIZE 1584 // size of Direct Sound buffer
 #else
-#define PCM_DMA_BUF_SIZE 4907
+#define PCM_DMA_BUF_SIZE PORTABLE_AUDIO_DMA_BUF_SIZE
 #endif
 
 struct MusicPlayerInfo;

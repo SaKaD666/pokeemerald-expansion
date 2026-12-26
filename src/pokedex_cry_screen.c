@@ -370,10 +370,16 @@ static void BufferCryWaveformSegment(void)
 
     baseBuffer = gSoundInfo.pcmBuffer + chunk * samplesPerFrame * 2;
 
-    // 2 samples @ 13379 Hz (GBA) ~= 6 samples @ 42060 Hz (PORTABLE)
+#ifdef AUDIO_BACKEND_HQ
+    // 2 samples @ 13379 Hz (GBA) ~= 7 samples @ 48000 Hz (HQ)
+    const s32 stride = 7;
+#else
+    // 2 samples @ 13379 Hz (GBA) ~= 6 samples @ 42060 Hz (PORTABLE LEGACY)
+    const s32 stride = 6;
+#endif
     for (i = 0; i < ARRAY_COUNT(sDexCryScreen->cryWaveformBuffer); i++)
     {
-        s32 frameIdx = i * 6;
+        s32 frameIdx = i * stride;
         float sample;
         float scaled;
 

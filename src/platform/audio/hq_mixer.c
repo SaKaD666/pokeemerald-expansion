@@ -8,6 +8,7 @@
 #include "sound_mixer.h"
 #include "mp2k_common.h"
 #include "cgb_audio.h"
+#include "platform/audio_config.h"
 #include "platform/audio/hq_mixer.h"
 
 _Static_assert(sizeof(struct MixerSource) == sizeof(struct SoundChannel),
@@ -273,52 +274,17 @@ static inline void GenerateAudio(struct SoundMixerState *mixer, struct MixerSour
     }
     else
 #endif
-    if (chan->type & 8)
-    {
-        for (u16 i = 0; i < samplesPerFrame; i++, outBuffer += 2)
-        {
-            if (samplesLeftInWav <= 0)
-            {
-                if (loopLen > 0)
-                {
-                    samplesLeftInWav = loopLen;
-                    current = loopStart;
-                }
-                else
-                {
-                    chan->status = 0;
-                    return;
-                }
-            }
-            sf8 c = *(current++);
-
-            outBuffer[1] += (c * envR) / 32768.0f;
-            outBuffer[0] += (c * envL) / 32768.0f;
-            if (--samplesLeftInWav <= 0)
-            {
-                samplesLeftInWav = loopLen;
-                if (loopLen > 0)
-                {
-                    current = loopStart;
-                }
-                else
-                {
-                    chan->status = 0;
-                    return;
-                }
-            }
-        }
-
-        chan->ct = samplesLeftInWav;
-        chan->current = current;
-    }
-    else
     {
         float finePos = chan->fw;
-        float romSamplesPerOutputSample = chan->freq * sampleRateReciprocal;
+        // On GBA hardware (SOUND_MODE_FREQ_13379), TONEDATA_TYPE_FIX (bit 3) plays 1:1 at 13379 Hz
+        // without pitch transposition. Resample from GBA_NATIVE_MIXER_RATE to output sampleRate (48 kHz).
+        float romSamplesPerOutputSample = (chan->type & 8)
+            ? (GBA_NATIVE_MIXER_RATE * sampleRateReciprocal)
+            : (chan->freq * sampleRateReciprocal);
 
         sf16 b = current[0];
-        sf16 m = (samplesLeftInWav > 1) ? (current[1] - b) : 0;
+        sf16 nextSample = (samplesLeftInWav > 1) ? current[1] : ((loopLen > 0) ? loopStart[0] : b);
+        sf16 m = nextSample - b;
         current += 1;
 
         for (u16 i = 0; i < samplesPerFrame; i++, outBuffer += 2)
@@ -329,25 +295,26 @@ static inline void GenerateAudio(struct SoundMixerState *mixer, struct MixerSour
             outBuffer[0] += (sample * envL) / 32768.0f;
 
             finePos += romSamplesPerOutputSample;
-            u32 newCoarsePos = finePos;
+            u32 newCoarsePos = (u32)finePos;
             if (newCoarsePos != 0)
             {
                 finePos -= (int)finePos;
-                samplesLeftInWav -= newCoarsePos;
+                samplesLeftInWav -= (s32)newCoarsePos;
                 if (samplesLeftInWav <= 0)
                 {
                     if (loopLen > 0)
                     {
                         current = loopStart;
-                        newCoarsePos = -samplesLeftInWav;
+                        newCoarsePos = (u32)(-samplesLeftInWav);
                         samplesLeftInWav += loopLen;
                         while (samplesLeftInWav <= 0)
                         {
-                            newCoarsePos -= loopLen;
+                            newCoarsePos -= (u32)loopLen;
                             samplesLeftInWav += loopLen;
                         }
                         b = current[newCoarsePos];
-                        m = current[newCoarsePos + 1] - b;
+                        nextSample = (samplesLeftInWav > 1) ? current[newCoarsePos + 1] : loopStart[0];
+                        m = nextSample - b;
                         current += newCoarsePos + 1;
                     }
                     else
@@ -359,7 +326,8 @@ static inline void GenerateAudio(struct SoundMixerState *mixer, struct MixerSour
                 else
                 {
                     b = current[newCoarsePos - 1];
-                    m = current[newCoarsePos] - b;
+                    nextSample = (samplesLeftInWav > 1) ? current[newCoarsePos] : ((loopLen > 0) ? loopStart[0] : b);
+                    m = nextSample - b;
                     current += newCoarsePos;
                 }
             }
@@ -396,7 +364,9 @@ static void GeneratePokemonSampleAudio(struct SoundMixerState *mixer, struct Mix
             chan->current = current;
         }
     }
-    float romSamplesPerOutputSample = (chan->type & 8) ? 1.0f : chan->freq * sampleRateReciprocal;
+    float romSamplesPerOutputSample = (chan->type & 8)
+        ? (GBA_NATIVE_MIXER_RATE * sampleRateReciprocal)
+        : (chan->freq * sampleRateReciprocal);
     if (wav->type != 0)
     {
         chan->blockCount = 0xFF000000;

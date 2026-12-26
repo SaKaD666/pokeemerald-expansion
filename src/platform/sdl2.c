@@ -12,10 +12,11 @@
 #include "platform/video.h"
 #include "main.h"
 #include "platform/framedraw.h"
+#include "platform/audio_config.h"
 #include "cgb_audio.h"
 
-#define SDL_AUDIO_SAMPLE_RATE      42060
-#define SDL_AUDIO_MAX_QUEUED_BYTES 32768
+#define SDL_AUDIO_SAMPLE_RATE      PORTABLE_AUDIO_SAMPLE_RATE
+#define SDL_AUDIO_MAX_QUEUED_BYTES PORTABLE_AUDIO_MAX_QUEUED_BYTES
 
 static SDL_Window *sdlWindow;
 #ifndef VIDEO_BACKEND_VULKAN

@@ -2,6 +2,7 @@
 #include "gba/m4a_internal.h"
 
 #ifdef PORTABLE
+#include "platform/audio_config.h"
 #include "cgb_audio.h"
 #include "sound_mixer.h"
 #ifdef AUDIO_BACKEND_HQ
@@ -140,9 +141,9 @@ void m4aSoundInit(void)
     mixer->numChans = 12;
     mixer->masterVol = 15;
     mixer->framesPerDmaCycle = 1;
-    mixer->samplesPerFrame = 701;
-    mixer->sampleRate = 42060;
-    mixer->sampleRateReciprocal = 1.0f / 42060.0f;
+    mixer->samplesPerFrame = PORTABLE_AUDIO_SAMPLES_PER_VBLANK;
+    mixer->sampleRate = PORTABLE_AUDIO_SAMPLE_RATE;
+    mixer->sampleRateReciprocal = 1.0f / (float)PORTABLE_AUDIO_SAMPLE_RATE;
     mixer->cgbChans = (struct MixerSource *)gCgbChans;
     mixer->firstPlayerFunc = (void (*)(void *))MP2KPlayerMain;
     mixer->firstPlayer = gSoundInfo.musicPlayerHead;
@@ -503,7 +504,7 @@ void SampleFreqSet(u32 freq)
 #ifndef PORTABLE
     soundInfo->pcmSamplesPerVBlank = gPcmSamplesPerVBlankTable[freq - 1];
 #else
-    soundInfo->pcmSamplesPerVBlank = 701;
+    soundInfo->pcmSamplesPerVBlank = PORTABLE_AUDIO_SAMPLES_PER_VBLANK;
 #endif
     soundInfo->pcmDmaPeriod = PCM_DMA_BUF_SIZE / soundInfo->pcmSamplesPerVBlank;
 

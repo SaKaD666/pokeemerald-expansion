@@ -3,6 +3,7 @@
 #define SOUND_MIXER_H
 
 #include "gba/types.h"
+#include "platform/audio_config.h"
 #include "music_player.h"
 
 #define MIXER_UNLOCKED 0x68736D53
@@ -78,7 +79,7 @@ struct MixerSource {
 };
 
 enum { MAX_SAMPLE_CHANNELS = 12 };
-enum { MIXED_AUDIO_BUFFER_SIZE = 4907 };
+enum { MIXED_AUDIO_BUFFER_SIZE = PORTABLE_AUDIO_DMA_BUF_SIZE };
 
 struct SoundMixerState {
     vu32 lockStatus;
