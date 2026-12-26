@@ -301,7 +301,11 @@ void ResetSpriteData(void)
     ClearSpriteCopyRequests();
     ResetAffineAnimData();
     FreeSpriteTileRanges();
+#ifdef PORTABLE
+    gOamLimit = 128;
+#else
     gOamLimit = 64;
+#endif
     gReservedSpriteTileCount = 0;
     AllocSpriteTiles(0);
     gSpriteCoordOffsetX = 0;
