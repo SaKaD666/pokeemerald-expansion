@@ -122,7 +122,7 @@ enum PartyBattleOrder
 #define POKEBLOCKS_COUNT 40
 #define SAVE_OBJECT_EVENTS_COUNT 16
 #ifdef PORTABLE
-#define OBJECT_EVENTS_COUNT 32
+#define OBJECT_EVENTS_COUNT 64
 #else
 #define OBJECT_EVENTS_COUNT 16
 #endif
