@@ -153,13 +153,15 @@ static void CPUWriteByte(void *dest, uint8_t val)
 
 void CpuSet(const volatile void *src, volatile void *dst, u32 cnt)
 {
+    int count = cnt & 0x1FFFFF;
+    if (count == 0)
+        return;
+
     if (src == NULL || dst == NULL)
     {
         puts("Attempted to CpuSet with NULL\n");
         return;
     }
-    
-    int count = cnt & 0x1FFFFF;
 
     const u8 *source = (const void *)src;
     u8 *dest = (void *)dst;
@@ -218,13 +220,15 @@ void CpuSet(const volatile void *src, volatile void *dst, u32 cnt)
 
 void CpuFastSet(const void *src, void *dst, u32 cnt)
 {
+    int count = cnt & 0x1FFFFF;
+    if (count == 0)
+        return;
+
     if (src == NULL || dst == NULL)
     {
         puts("Attempted to CpuFastSet with NULL\n");
         return;
     }
-    
-    int count = cnt & 0x1FFFFF;
 
     const u8 *source = src;
     u8 *dest = dst;
