@@ -7,6 +7,9 @@
 #include "m4a.h"
 #include "constants/characters.h"
 #include "constants/rgb.h"
+#ifdef PORTABLE
+#include "platform.h"
+#endif
 
 enum Mode { MODE_ASSERTF, MODE_FATALF };
 #define MODE_COUNT 2
@@ -311,16 +314,24 @@ static void Vprintf(enum Mode mode, const void *return1, const void *return0, co
 
 static void BusyWaitForVBlank(void)
 {
+#ifdef PORTABLE
+    VBlankIntrWait();
+    Platform_GetKeyInput();
+#else
     // Interrupts are disabled so we have to busy loop to wait for
     // v-blanks.
     while (REG_VCOUNT < 160)
         ;
+#endif
 }
 
 struct Backup
 {
     bool8 onHeap;
     u8 ime;
+#ifdef PORTABLE
+    u16 dispstat;
+#endif
     u16 soundcnt_l;
     u16 soundcnt_h;
     u16 dispcnt;
@@ -369,6 +380,14 @@ static void CrashScreen(enum Mode mode, const void *return1, const void *return0
 
     backup->ime = REG_IME;
     REG_IME = 0;
+#ifdef PORTABLE
+    backup->dispstat = REG_DISPSTAT;
+    REG_DISPSTAT &= ~(DISPSTAT_HBLANK_INTR | DISPSTAT_VCOUNT_INTR);
+    DmaStop(0);
+    DmaStop(1);
+    DmaStop(2);
+    DmaStop(3);
+#endif
     m4aMPlayStop(&gMPlayInfo_BGM);
     m4aMPlayStop(&gMPlayInfo_SE1);
     m4aMPlayStop(&gMPlayInfo_SE2);
@@ -440,6 +459,9 @@ static void CrashScreen(enum Mode mode, const void *return1, const void *return0
     m4aMPlayContinue(&gMPlayInfo_SE2);
     m4aMPlayContinue(&gMPlayInfo_SE1);
     m4aMPlayContinue(&gMPlayInfo_BGM);
+#ifdef PORTABLE
+    REG_DISPSTAT = backup->dispstat;
+#endif
     REG_IME = backup->ime;
 
     if (backup->onHeap)
