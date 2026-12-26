@@ -16,7 +16,12 @@ const u16 gMinigameDigits_Pal[] = INCGFX_U16("graphics/link/minigame_digits.png"
 const u32 gMinigameDigits_Gfx[] = INCGFX_U32("graphics/link/minigame_digits.png", ".4bpp.smol");
 static const u32 sMinigameDigitsThin_Gfx[] = INCGFX_U32("graphics/link/minigame_digits2.png", ".4bpp.smol"); // Unused
 
+#ifdef PORTABLE
+static u8 sPortableBattlerPicHeap[16 * MON_PIC_SIZE] ALIGNED(8);
+#define BATTLER_OFFSET(i) (sPortableBattlerPicHeap + MON_PIC_SIZE * (i))
+#else
 #define BATTLER_OFFSET(i) (gHeap + 0x8000 + MON_PIC_SIZE * (i))
+#endif
 
 const struct SpriteFrameImage gBattlerPicTable_PlayerLeft[] =
 {

@@ -19,6 +19,9 @@
 #include "agb_flash.h"
 #include "event_data.h"
 #include "constants/event_objects.h"
+#if defined(PORTABLE) && defined(__SANITIZE_ADDRESS__)
+#include <sanitizer/asan_interface.h>
+#endif
 
 static void ApplyNewEncryptionKeyToAllEncryptedData(u32 encryptionKey);
 
@@ -115,6 +118,9 @@ void MoveSaveBlocks_ResetHeap(void)
     gMain.hblankCallback = NULL;
     gTrainerHillVBlankCounter = NULL;
 
+#if defined(PORTABLE) && defined(__SANITIZE_ADDRESS__)
+    __asan_unpoison_memory_region(gHeap, HEAP_SIZE);
+#endif
 #ifdef VER_64BIT
     {
         size_t off1 = (sizeof(struct SaveBlock2) + 7u) & ~(size_t)7u;

@@ -43,6 +43,11 @@
 #include "constants/moves.h"
 #include "constants/rgb.h"
 #include "constants/script_menu.h"
+
+#ifdef PORTABLE
+u8 gPortableContestHeap[0x3204] ALIGNED(8);
+STATIC_ASSERT(0x2004 + sizeof(struct ContestTempSave) <= sizeof(gPortableContestHeap), PortableContestHeapSize);
+#endif
 #include "constants/songs.h"
 
 // This file's functions.

@@ -3,6 +3,14 @@
 #if TESTING
 #include "test/test.h"
 #endif
+#if defined(PORTABLE) && defined(__SANITIZE_ADDRESS__)
+#include <sanitizer/asan_interface.h>
+#define HEAP_ASAN_POISON(addr, size) __asan_poison_memory_region((addr), (size))
+#define HEAP_ASAN_UNPOISON(addr, size) __asan_unpoison_memory_region((addr), (size))
+#else
+#define HEAP_ASAN_POISON(addr, size) ((void)0)
+#define HEAP_ASAN_UNPOISON(addr, size) ((void)0)
+#endif
 
 static void *sHeapStart;
 static u32 sHeapSize;
@@ -74,6 +82,7 @@ static void *AllocInternal(void *heapStart, u32 size, const char *location)
                     pos->allocated = TRUE;
                     pos->size = size;
 
+                    HEAP_ASAN_UNPOISON(splitBlock, sizeof(struct MemBlock));
                     PutMemBlockHeader(splitBlock, pos, pos->next, foundBlockSize);
 
                     pos->next = splitBlock;
@@ -85,6 +94,7 @@ static void *AllocInternal(void *heapStart, u32 size, const char *location)
                 pos->locationHi = ((uintptr_t)location) >> 14;
                 pos->locationLo = (uintptr_t)location;
 
+                HEAP_ASAN_UNPOISON(pos->data, pos->size);
                 return pos->data;
             }
         }
@@ -135,8 +145,11 @@ static void FreeInternal(void *heapStart, void *pointer)
 
                 block->magic = 0;
                 block->prev->size += sizeof(struct MemBlock) + block->size;
+                block = block->prev;
             }
         }
+
+        HEAP_ASAN_POISON(block->data, block->size);
     }
 }
 
@@ -161,6 +174,7 @@ static void *AllocZeroedInternal(void *heapStart, u32 size, const char *location
 
 void InitHeap(void *heapStart, u32 heapSize)
 {
+    HEAP_ASAN_UNPOISON(heapStart, heapSize);
 #ifdef VER_64BIT
     uintptr_t addr = (uintptr_t)heapStart;
     uintptr_t aligned = (addr + 7u) & ~(uintptr_t)7u;
@@ -175,6 +189,7 @@ void InitHeap(void *heapStart, u32 heapSize)
     sHeapStart = heapStart;
     sHeapSize = heapSize;
     PutFirstMemBlockHeader(heapStart, heapSize);
+    HEAP_ASAN_POISON(((struct MemBlock *)heapStart)->data, ((struct MemBlock *)heapStart)->size);
 }
 
 void PrintHeap(void)
