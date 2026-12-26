@@ -1020,6 +1020,11 @@ void main()
         return;
     }
 
+    int minObjPrio = (sPrioWordMask[0] != 0u) ? 0
+                   : (sPrioWordMask[1] != 0u) ? 1
+                   : (sPrioWordMask[2] != 0u) ? 2
+                   : (sPrioWordMask[3] != 0u) ? 3 : 4;
+
     if (kFastPath != 0u && kNoWinNoBlend != 0u)
     {
         bool objEnabled = (dispcnt & (1u << 12)) != 0u;
@@ -1028,12 +1033,28 @@ void main()
         int  objPrio    = 4;
         bool objSemi    = false;
         bool objHit     = false;
-        if (objEnabled && (sPrioWordMask[0] | sPrioWordMask[1] | sPrioWordMask[2] | sPrioWordMask[3]) != 0u)
+
+        uint i = 0u;
+        for (; i < sBgCount && int(sBgPrio[i]) < minObjPrio; i++)
+        {
+            uint bg = sBgId[i];
+            if (bg == 0u && (vp.flags & PPU_FLAG_CLIP_BG0_SAFE) != 0u
+                && (gx < 0 || gx >= 240 || gy < 0 || gy >= 160))
+                continue;
+            uint c;
+            if (SampleBgTextFast(int(bg), gx, gy, sBgCnt[i], sBgIsExt[i] != 0u, sBgOffX[i], sBgOffY[i], c))
+            {
+                imageStore(outImage, pos, UnpackRgb555(c));
+                return;
+            }
+        }
+
+        if (objEnabled && minObjPrio < 4)
         {
             objHit = SampleTopSprite(sy, gx, gy, obj1D, objColor, objPrio, objSemi);
         }
 
-        for (uint i = 0u; i < sBgCount; i++)
+        for (; i < sBgCount; i++)
         {
             if (objHit && objPrio <= int(sBgPrio[i]))
             {
@@ -1073,10 +1094,6 @@ void main()
         int  objPrio  = 4;
         bool objSemi  = false;
         bool objHit   = false;
-        if (objEnabled && (sPrioWordMask[0] | sPrioWordMask[1] | sPrioWordMask[2] | sPrioWordMask[3]) != 0u)
-        {
-            objHit = SampleTopSprite(sy, gx, gy, obj1D, objColor, objPrio, objSemi);
-        }
 
         uint backdrop = sScan0.backdropColor;
         uint topColor = backdrop;
@@ -1088,7 +1105,47 @@ void main()
         bool needBot  = false;
         bool done     = false;
 
-        for (uint i = 0u; i < sBgCount && !done; i++)
+        uint i = 0u;
+        for (; i < sBgCount && int(sBgPrio[i]) < minObjPrio && !done; i++)
+        {
+            uint bg = sBgId[i];
+            if ((winMask & (1u << bg)) == 0u)
+                continue;
+            if (bg == 0u && (vp.flags & PPU_FLAG_CLIP_BG0_SAFE) != 0u
+                && (gx < 0 || gx >= 240 || gy < 0 || gy >= 160))
+                continue;
+
+            uint c;
+            if (SampleBgTextFast(int(bg), gx, gy, sBgCnt[i], sBgIsExt[i] != 0u, sBgOffX[i], sBgOffY[i], c))
+            {
+                if (!hasTop)
+                {
+                    topColor = c;
+                    topMask  = 1u << bg;
+                    hasTop   = true;
+                    needBot  = allowBlend && blendMode == 1u && (bldcnt & topMask) != 0u;
+                    if (!needBot)
+                    {
+                        done = true;
+                        break;
+                    }
+                }
+                else
+                {
+                    botColor = c;
+                    botMask  = 1u << bg;
+                    done     = true;
+                    break;
+                }
+            }
+        }
+
+        if (!done && objEnabled && minObjPrio < 4)
+        {
+            objHit = SampleTopSprite(sy, gx, gy, obj1D, objColor, objPrio, objSemi);
+        }
+
+        for (; i < sBgCount && !done; i++)
         {
             if (objHit && objPrio <= int(sBgPrio[i]))
             {
@@ -1174,8 +1231,8 @@ void main()
         return;
     }
 
-    uint mode = (kFastPath != 0u) ? 0u : (dispcnt & 7u);
-    uint modeBgMask = (kFastPath != 0u) ? 0xFu : ((mode == 0u) ? 0xFu : ((mode == 1u) ? 0x7u : ((mode == 2u) ? 0xCu : 0u)));
+    uint mode = dispcnt & 7u;
+    uint modeBgMask = (mode == 0u) ? 0xFu : ((mode == 1u) ? 0x7u : ((mode == 2u) ? 0xCu : 0u));
 
     uint winMask    = ComputeWindowMask(sy, gx, gy, dispcnt);
     uint bldcnt     = SCAN_F(sy, bldcnt);
@@ -1192,14 +1249,19 @@ void main()
     if ((bgEnabled & 4u) != 0u) { bgcnt2 = SCAN_F(sy, bgcnt[2]); bgPrioMask |= 1u << ((bgcnt2 & 3u) * 4u + 2u); }
     if ((bgEnabled & 8u) != 0u) { bgcnt3 = SCAN_F(sy, bgcnt[3]); bgPrioMask |= 1u << ((bgcnt3 & 3u) * 4u + 3u); }
 
+    uint bgMosX = 1u;
+    uint bgMosY = 1u;
+    if (((bgcnt0 | bgcnt1 | bgcnt2 | bgcnt3) & (1u << 6)) != 0u)
+    {
+        uint mos = scanlines[sy].mosaic;
+        bgMosX = (mos & 0xFu) + 1u;
+        bgMosY = ((mos >> 4) & 0xFu) + 1u;
+    }
+
     uint objColor = 0u;
     int  objPrio  = 4;
     bool objSemi  = false;
     bool objHit   = false;
-    if (objEnabled && (sPrioWordMask[0] | sPrioWordMask[1] | sPrioWordMask[2] | sPrioWordMask[3]) != 0u)
-    {
-        objHit = SampleTopSprite(sy, gx, gy, obj1D, objColor, objPrio, objSemi);
-    }
 
     uint backdrop = SCAN_F(sy, backdropColor);
     uint topColor = backdrop;
@@ -1213,6 +1275,11 @@ void main()
 
     for (int prio = 0; prio < 4 && !done; prio++)
     {
+        if (prio == minObjPrio && objEnabled)
+        {
+            objHit = SampleTopSprite(sy, gx, gy, obj1D, objColor, objPrio, objSemi);
+        }
+
         if (objHit && objPrio == prio)
         {
             if (!hasTop)
@@ -1249,28 +1316,17 @@ void main()
 
             int bgX = gx;
             int bgY = gy;
-            if (kFastPath == 0u && (cnt & (1u << 6)) != 0u)
+            if ((cnt & (1u << 6)) != 0u)
             {
-                uint mos    = scanlines[sy].mosaic;
-                uint bgMosX = (mos & 0xFu) + 1u;
-                uint bgMosY = ((mos >> 4) & 0xFu) + 1u;
                 bgX = ApplyMosaic(bgX, bgMosX);
                 bgY = ApplyMosaic(bgY, bgMosY);
             }
 
             uint c;
-            bool hit;
-            if (kFastPath != 0u)
-            {
-                hit = SampleBgText(bg, sy, bgX, bgY, cnt, c);
-            }
-            else
-            {
-                bool isAffineBg = (mode == 1u && bg == 2) || (mode == 2u && bg >= 2);
-                hit = isAffineBg
-                    ? SampleBgAffine(bg, clamp(bgY, 0, maxSy), bgX, cnt, c)
-                    : SampleBgText(bg, sy, bgX, bgY, cnt, c);
-            }
+            bool isAffineBg = (mode == 1u && bg == 2) || (mode == 2u && bg >= 2);
+            bool hit = isAffineBg
+                ? SampleBgAffine(bg, clamp(bgY, 0, maxSy), bgX, cnt, c)
+                : SampleBgText(bg, sy, bgX, bgY, cnt, c);
 
             if (hit)
             {
