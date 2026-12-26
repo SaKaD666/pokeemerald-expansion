@@ -325,7 +325,8 @@ string generate_map_events_text(Json map_data) {
 
     if (map_data["coord_events"].array_items().size() > 0) {
         coords_label = mapName + "_MapCoordEvents";
-        text << coords_label << ":\n";
+        text << "\talign64\n"
+             << coords_label << ":\n";
         for (auto &coord_event : map_data["coord_events"].array_items()) {
             string type = json_to_string(coord_event, "type");
             if (type == "trigger") {
