@@ -502,6 +502,9 @@ bool32 IsDma3ManagerBusyWithBgCopy(void)
             s8 reqSpace = CheckForSpaceForDma3Request(i);
             if (reqSpace == -1)
             {
+#ifdef PORTABLE
+                ProcessDma3Requests();
+#endif
                 return TRUE;
             }
 
