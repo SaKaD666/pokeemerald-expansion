@@ -60,6 +60,7 @@ struct HqMapEntry
     u16 presetIndex;
     u8 flags;
     u8 drumKey;
+    s8 transpose;
     float gain;
     float pitchScale;
 };

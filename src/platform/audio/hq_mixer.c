@@ -132,7 +132,7 @@ static void ArmHqChannel(struct MixerSource *chan, struct HqChannelState *hqChan
     }
     else
     {
-        s32 k = (s32)chan->key;
+        s32 k = (s32)chan->key + (s32)entry->transpose;
         if (chan->track != NULL)
             k += chan->track->keyShiftCalculated;
         if (k < 0)

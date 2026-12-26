@@ -343,10 +343,14 @@ def extract_preset_zones(sf, target_bank, target_preset):
             m["velHi"] = max(m["velHi"], z["velHi"])
             m["gain"] = max(m["gain"], z["gain"])
 
-    # Sort by highest velocity first so louder/primary zones match first if ranges overlap
+    # Sort zones so the primary loudest musical layer wins:
+    # 1) Highest gain (eliminates quiet breath/noise/ghost layers like Whistle's Wave_Noise_White
+    #    or French Horn's soft secondary layer)
+    # 2) Narrowest keyRange (specific multisample zones beat 0-127 global noise layers)
+    # 3) Highest velocity range
     result = sorted(
         merged.values(),
-        key=lambda z: (z["keyLo"], z["keyHi"], -z["velHi"], -z["gain"]),
+        key=lambda z: (-round(z["gain"], 3), z["keyHi"] - z["keyLo"], -z["velHi"], z["keyLo"]),
     )
     return result
 
@@ -398,6 +402,35 @@ def load_zone_pcm(sf, zone):
     return pcm, rel_loop_start, rel_loop_end, sample_rate
 
 
+def compute_normalized_zone_gain(pcm, target_rms=0.25):
+    """Compute linear zone gain so active audio body sits near target_rms without clipping.
+    Replaces SF2 multi-layer initialAttenuation which otherwise drops solo layers by -15..-28 dB."""
+    if not pcm:
+        return 1.0
+    peak = max(abs(x) for x in pcm)
+    if peak < 16:
+        return 1.0
+    # Measure RMS over samples above 5% of peak (ignores trailing decay silence on long drums/pianos)
+    thresh = max(16, int(peak * 0.05))
+    sq_sum = 0.0
+    cnt = 0
+    for x in pcm:
+        ax = abs(x)
+        if ax >= thresh:
+            sq_sum += float(x) * float(x)
+            cnt += 1
+    if cnt == 0:
+        return 1.0
+    rms = math.sqrt(sq_sum / cnt) / 32768.0
+    peak_norm = peak / 32768.0
+    gain = target_rms / max(rms, 1e-4)
+    # Clamp gain so peaks stay safely below 0.92 and never over-amplify quiet noise
+    max_safe = 0.92 / max(peak_norm, 1e-4)
+    gain = min(gain, max_safe, 2.8)
+    gain = max(gain, 0.35)
+    return gain
+
+
 def compile_bank(sf_path, mapping_path, out_dir, fmt):
     os.makedirs(out_dir, exist_ok=True)
     sf = parse_soundfont(sf_path)
@@ -424,11 +457,12 @@ def compile_bank(sf_path, mapping_path, out_dir, fmt):
         preset = int(item["preset"])
         is_drum = bool(item.get("drum", bank == 128))
         drum_key = int(item.get("drumKey", 60)) if is_drum else 0
+        prefer_loop = bool(item.get("preferLoop", not is_drum))
         gain_trim = float(item.get("gain", 1.0))
-        transpose = float(item.get("transpose", 0.0))
-        pitch_scale = math.pow(2.0, transpose / 12.0)
+        transpose = int(item.get("transpose", 0))
+        pitch_scale = math.pow(2.0, float(transpose) / 12.0)
 
-        pkey = (bank, preset, drum_key if is_drum else -1)
+        pkey = (bank, preset, drum_key if is_drum else -1, 1 if prefer_loop else 0)
         if pkey not in preset_key_to_idx:
             resolved = extract_preset_zones(sf, bank, preset)
             if not resolved:
@@ -440,8 +474,19 @@ def compile_bank(sf_path, mapping_path, out_dir, fmt):
                 if not resolved:
                     skipped.append((wave_sym, f"{bank}:{preset} key {drum_key} not found"))
                     continue
-                # Keep the single best primary zone for this drum key
-                resolved = [resolved[0]]
+                # Pick loudest primary zone for this drum key and NEVER loop drums in M4A
+                best_drum = dict(resolved[0])
+                best_drum["looped"] = False
+                resolved = [best_drum]
+            elif prefer_loop:
+                # If a melodic preset has looped sustained zones, prioritize them ahead of
+                # one-shot click/attack layers (e.g. Percussive Organ click vs sustained body).
+                has_any_loop = any(z["looped"] for z in resolved)
+                if has_any_loop:
+                    resolved = sorted(
+                        resolved,
+                        key=lambda z: (0 if z["looped"] else 1, -round(z["gain"], 3), z["keyHi"] - z["keyLo"], -z["velHi"]),
+                    )
 
             zone_start = len(zones)
             for z in resolved:
@@ -453,6 +498,7 @@ def compile_bank(sf_path, mapping_path, out_dir, fmt):
                     pcm, l_start, l_end, srate = load_zone_pcm(sf, z)
                     if len(pcm) == 0:
                         continue
+                    norm_gain = compute_normalized_zone_gain(pcm, target_rms=0.25)
                     # 4-byte align each sample blob
                     while len(sample_blob) & 3:
                         sample_blob.append(0)
@@ -470,9 +516,9 @@ def compile_bank(sf_path, mapping_path, out_dir, fmt):
                         s_bytes = len(enc)
                         l_pred = 0
                         l_step = 0
-                    sample_cache[cache_key] = (s_off, s_bytes, len(pcm), l_start, l_end, l_pred, l_step, srate, zone_adpcm)
+                    sample_cache[cache_key] = (s_off, s_bytes, len(pcm), l_start, l_end, l_pred, l_step, srate, zone_adpcm, norm_gain)
 
-                s_off, s_bytes, length_frames, l_start, l_end, l_pred, l_step, srate, zone_adpcm = sample_cache[cache_key]
+                s_off, s_bytes, length_frames, l_start, l_end, l_pred, l_step, srate, zone_adpcm, norm_gain = sample_cache[cache_key]
                 flags = 0
                 if l_end > l_start:
                     flags |= HQ_ZONE_FLAG_LOOP
@@ -499,7 +545,7 @@ def compile_bank(sf_path, mapping_path, out_dir, fmt):
                     "loopStart": l_start,
                     "loopEnd": l_end,
                     "pitchScaleAtC4": pitch_at_ref,
-                    "gain": z["gain"],
+                    "gain": norm_gain,
                 })
 
             zone_count = len(zones) - zone_start
@@ -512,7 +558,7 @@ def compile_bank(sf_path, mapping_path, out_dir, fmt):
 
         pidx = preset_key_to_idx[pkey]
         map_flags = HQ_MAP_FLAG_DRUM if is_drum else 0
-        c_map_rows.append((wave_sym, pidx, map_flags, drum_key, gain_trim, pitch_scale))
+        c_map_rows.append((wave_sym, pidx, map_flags, drum_key, transpose, gain_trim, pitch_scale))
 
     # Build hq_bank.bin
     header_size = 32
@@ -576,17 +622,17 @@ def compile_bank(sf_path, mapping_path, out_dir, fmt):
         f.write('#include "gba/m4a_internal.h"\n')
         f.write('#include "platform/audio/hq_bank.h"\n\n')
         declared = set()
-        for wave_sym, _, _, _, _, _ in c_map_rows:
+        for wave_sym, _, _, _, _, _, _ in c_map_rows:
             if wave_sym not in declared:
                 f.write(f"extern const struct WaveData {wave_sym};\n")
                 declared.add(wave_sym)
         f.write("\nconst struct HqMapEntry gHqBankMap[] = {\n")
-        for wave_sym, pidx, mflags, dkey, gtrim, pscale in c_map_rows:
+        for wave_sym, pidx, mflags, dkey, transp, gtrim, pscale in c_map_rows:
             f.write(
-                f"    {{ &{wave_sym}, {pidx}u, {mflags}u, {dkey}u, {gtrim:.4f}f, {pscale:.6f}f }},\n"
+                f"    {{ &{wave_sym}, {pidx}u, {mflags}u, {dkey}u, {transp}, {gtrim:.4f}f, {pscale:.6f}f }},\n"
             )
         if not c_map_rows:
-            f.write("    { NULL, 0u, 0u, 0u, 1.0f, 1.0f },\n")
+            f.write("    { NULL, 0u, 0u, 0u, 0, 1.0f, 1.0f },\n")
         f.write("};\n\n")
         f.write(f"const u32 gHqBankMapCount = {len(c_map_rows)}u;\n\n")
         f.write("#endif // defined(PORTABLE) && defined(AUDIO_BACKEND_HQ)\n")
