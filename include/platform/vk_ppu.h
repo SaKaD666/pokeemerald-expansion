@@ -29,7 +29,6 @@
 #define VK_PPU_EXT_SEC_MAX_SLOTS     4u
 #define VK_PPU_EXT_SEC_TILE_BYTES    (512u * 32u)
 #define VK_PPU_EXT_SEC_PAL_COLORS    256u
-#define VK_PPU_EXT_SEC_PAL_BYTES     (VK_PPU_EXT_SEC_PAL_COLORS * sizeof(uint16_t))
 
 struct VkPpuExtSecHeader
 {
@@ -71,15 +70,11 @@ struct PpuScanlineState
     int32_t  bg2RefX;
     int32_t  bg2RefY;
     int32_t  bg2pa;
-    int32_t  bg2pb;
     int32_t  bg2pc;
-    int32_t  bg2pd;
     int32_t  bg3RefX;
     int32_t  bg3RefY;
     int32_t  bg3pa;
-    int32_t  bg3pb;
     int32_t  bg3pc;
-    int32_t  bg3pd;
     uint32_t win0h;
     uint32_t win0v;
     uint32_t win1h;
@@ -96,7 +91,6 @@ struct PpuScanlineState
 bool VkPpu_Init(VkPhysicalDevice physicalDevice, VkDevice device,
                 const VkImageView outStorageViews[VK_PPU_FRAMES_IN_FLIGHT]);
 void VkPpu_Shutdown(VkDevice device);
-bool VkPpu_IsOverworldExtendedEligible(void);
 void VkPpu_CaptureFrame(struct PpuViewport *outViewport,
                         uint32_t targetW, uint32_t targetH,
                         bool allowExtended);

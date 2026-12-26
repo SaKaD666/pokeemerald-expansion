@@ -14,15 +14,11 @@ struct ScanlineState
     int  bg2RefX;
     int  bg2RefY;
     int  bg2pa;
-    int  bg2pb;
     int  bg2pc;
-    int  bg2pd;
     int  bg3RefX;
     int  bg3RefY;
     int  bg3pa;
-    int  bg3pb;
     int  bg3pc;
-    int  bg3pd;
     uint win0h;
     uint win0v;
     uint win1h;

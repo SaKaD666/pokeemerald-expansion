@@ -1740,7 +1740,7 @@ static void RecordPresentPass(VkCommandBuffer cmd, u32 frameIdx, u32 imageIndex,
         .intScale = intScale,
         .colorGradeActive = colorGradeActive,
     };
-    if (lcdStrength > 0.0f && intScale >= VK_LCD_MIN_SCALE && intScale <= 8u)
+    if (presentPipe == sVk.pipeline && lcdStrength > 0.0f && intScale >= VK_LCD_MIN_SCALE && intScale <= 8u)
     {
         memcpy(pc.lcdMx, sVk.lcdMxPacked[descIdx], sizeof(pc.lcdMx));
         memcpy(pc.lcdMy, sVk.lcdMyPacked[descIdx], sizeof(pc.lcdMy));

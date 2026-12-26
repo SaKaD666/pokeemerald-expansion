@@ -16,7 +16,7 @@
 #include "gba_render.comp.spv.h"
 
 _Static_assert(sizeof(struct PpuViewport) == 32, "PpuViewport must match GLSL push_constant layout");
-_Static_assert(sizeof(struct PpuScanlineState) == 144, "PpuScanlineState must match GLSL std430 layout");
+_Static_assert(sizeof(struct PpuScanlineState) == 128, "PpuScanlineState must match GLSL std430 layout");
 _Static_assert(sizeof(struct VkPpuExtSecHeader) == 3024, "VkPpuExtSecHeader must match GLSL std430 layout");
 _Static_assert(sizeof(struct VkPpuOamExt) == 8, "VkPpuOamExt must match GLSL std430 layout");
 
@@ -122,7 +122,6 @@ static u8 ResolveExtSecSlot(const struct MapLayout *srcLayout, void *userData)
     uint32_t oldestFrame = UINT32_MAX;
     uint32_t numPrimaryTiles;
     uint32_t numSecTiles;
-    (void)userData;
 
     if (srcLayout == NULL || srcLayout->secondaryTileset == NULL || srcLayout->secondaryTileset->tiles == NULL)
         return 0;
@@ -627,15 +626,11 @@ static void CaptureScanlineState(struct PpuScanlineState *out,
     out->bg2RefX   = bg2RefX;
     out->bg2RefY   = bg2RefY;
     out->bg2pa     = (int16_t)REG_BG2PA;
-    out->bg2pb     = (int16_t)REG_BG2PB;
     out->bg2pc     = (int16_t)REG_BG2PC;
-    out->bg2pd     = (int16_t)REG_BG2PD;
     out->bg3RefX   = bg3RefX;
     out->bg3RefY   = bg3RefY;
     out->bg3pa     = (int16_t)REG_BG3PA;
-    out->bg3pb     = (int16_t)REG_BG3PB;
     out->bg3pc     = (int16_t)REG_BG3PC;
-    out->bg3pd     = (int16_t)REG_BG3PD;
     out->win0h     = REG_WIN0H;
     out->win0v     = REG_WIN0V;
     out->win1h     = REG_WIN1H;
@@ -647,14 +642,6 @@ static void CaptureScanlineState(struct PpuScanlineState *out,
     out->bldy      = REG_BLDY;
     out->mosaic    = REG_MOSAIC;
     out->backdropColor = (*(const uint16_t *)(uintptr_t)PLTT) & 0x7FFFu;
-}
-
-bool VkPpu_IsOverworldExtendedEligible(void)
-{
-    uint32_t dispcnt = REG_DISPCNT;
-    return gMain.callback2 == CB2_Overworld
-        && (dispcnt & 7u) == 0u
-        && (dispcnt & DISPCNT_FORCED_BLANK) == 0u;
 }
 
 void VkPpu_CaptureFrame(struct PpuViewport *outViewport,
