@@ -52,6 +52,8 @@ static u32 sTurboFrame = 0;
 static AudioOutBuffer sAudioOutBufs[AUDIO_BUF_COUNT];
 static s16 *sAudioPcmBufs[AUDIO_BUF_COUNT];
 static bool sAudioInFlight[AUDIO_BUF_COUNT];
+static float sAudioPrevL = 0.0f;
+static float sAudioPrevR = 0.0f;
 
 extern void AgbMain(void);
 extern void DrawFrame(uint16_t *pixels);
@@ -196,6 +198,8 @@ static void OnAppletHook(AppletHookType hook, void *param)
             {
                 audoutStopAudioOut();
                 sAudioRunning = false;
+                sAudioPrevL = 0.0f;
+                sAudioPrevR = 0.0f;
                 if (hosversionAtLeast(4, 0, 0))
                 {
                     bool flushed = false;
@@ -262,6 +266,8 @@ static void SwitchShutdown(void)
         sAudioPcmBufs[i] = NULL;
         sAudioInFlight[i] = false;
     }
+    sAudioPrevL = 0.0f;
+    sAudioPrevR = 0.0f;
 #ifdef VIDEO_BACKEND_VULKAN
     if (sVkInit)
     {
@@ -438,29 +444,43 @@ void Platform_QueueAudio(float *audioBuffer, s32 byteCount)
     if (inFrames <= 0)
         return;
 
-    float ratio = SWITCH_AUDIO_IN_RATE / SWITCH_AUDIO_OUT_RATE;
     s32 outFrames = (s32)((float)inFrames * (SWITCH_AUDIO_OUT_RATE / SWITCH_AUDIO_IN_RATE) + 0.5f);
     if (outFrames <= 0)
         return;
     if (outFrames > AUDIO_BUF_MAX_FRAMES)
         outFrames = AUDIO_BUF_MAX_FRAMES;
 
+    double ratio = (double)inFrames / (double)outFrames;
     s16 *dst = sAudioPcmBufs[slot];
     for (s32 i = 0; i < outFrames; i++)
     {
-        float srcPos = (float)i * ratio;
-        s32 idx0 = (s32)srcPos;
-        if (idx0 >= inFrames)
-            idx0 = inFrames - 1;
-        s32 idx1 = idx0 + 1;
-        if (idx1 >= inFrames)
-            idx1 = inFrames - 1;
-        float frac = srcPos - (float)idx0;
+        double srcPos = (double)(i + 1) * ratio - 1.0;
+        float frac;
+        float l0, l1, r0, r1;
 
-        float l0 = audioBuffer[idx0 * 2];
-        float l1 = audioBuffer[idx1 * 2];
-        float r0 = audioBuffer[idx0 * 2 + 1];
-        float r1 = audioBuffer[idx1 * 2 + 1];
+        if (srcPos < 0.0)
+        {
+            frac = (float)(srcPos + 1.0);
+            l0 = sAudioPrevL;
+            l1 = audioBuffer[0];
+            r0 = sAudioPrevR;
+            r1 = audioBuffer[1];
+        }
+        else
+        {
+            s32 idx0 = (s32)srcPos;
+            if (idx0 >= inFrames)
+                idx0 = inFrames - 1;
+            s32 idx1 = idx0 + 1;
+            if (idx1 >= inFrames)
+                idx1 = inFrames - 1;
+            frac = (float)(srcPos - (double)idx0);
+
+            l0 = audioBuffer[idx0 * 2];
+            l1 = audioBuffer[idx1 * 2];
+            r0 = audioBuffer[idx0 * 2 + 1];
+            r1 = audioBuffer[idx1 * 2 + 1];
+        }
 
         float l = l0 + (l1 - l0) * frac;
         float r = r0 + (r1 - r0) * frac;
@@ -476,7 +496,11 @@ void Platform_QueueAudio(float *audioBuffer, s32 byteCount)
     sAudioOutBufs[slot].data_offset = 0;
 
     if (R_SUCCEEDED(audoutAppendAudioOutBuffer(&sAudioOutBufs[slot])))
+    {
         sAudioInFlight[slot] = true;
+        sAudioPrevL = audioBuffer[(inFrames - 1) * 2];
+        sAudioPrevR = audioBuffer[(inFrames - 1) * 2 + 1];
+    }
 }
 
 void IntrMain(void)
