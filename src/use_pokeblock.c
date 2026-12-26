@@ -461,6 +461,10 @@ static void CB2_ShowUsePokeblockMenuForResults(void)
 static void CB2_UsePokeblockMenu(void)
 {
     sInfo->callback();
+#ifdef PORTABLE
+    if (sMenu == NULL)
+        return;
+#endif
     AnimateSprites();
     BuildOamBuffer();
     RunTextPrinters();

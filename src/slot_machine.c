@@ -1104,6 +1104,10 @@ static void CB2_SlotMachineSetup(void)
 static void CB2_SlotMachine(void)
 {
     RunTasks();
+#ifdef PORTABLE
+    if (sSlotMachine == NULL)
+        return;
+#endif
     AnimateSprites();
     BuildOamBuffer();
     UpdatePaletteFade();

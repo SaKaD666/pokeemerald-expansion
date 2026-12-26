@@ -2911,6 +2911,10 @@ static void CB2_CheckPlayAgainLink(void)
         break;
     }
 
+#ifdef PORTABLE
+    if (sBerryBlender == NULL)
+        return;
+#endif
     ProcessLinkPlayerCmds();
     Blender_DummiedOutFunc(sBerryBlender->bg_X, sBerryBlender->bg_Y);
     RunTasks();
@@ -2966,6 +2970,10 @@ static void CB2_CheckPlayAgainLocal(void)
         break;
     }
 
+#ifdef PORTABLE
+    if (sBerryBlender == NULL)
+        return;
+#endif
     ProcessLinkPlayerCmds();
     Blender_DummiedOutFunc(sBerryBlender->bg_X, sBerryBlender->bg_Y);
     RunTasks();
@@ -3423,6 +3431,10 @@ static bool8 UpdateBlenderLandScreenShake(void)
 
 static void SpriteCB_PlayerArrow(struct Sprite *sprite)
 {
+#ifdef PORTABLE
+   if (sBerryBlender == NULL)
+       return;
+#endif
    sprite->x2 = -(sBerryBlender->bg_X);
    sprite->y2 = -(sBerryBlender->bg_Y);
 }
