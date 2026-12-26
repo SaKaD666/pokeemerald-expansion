@@ -206,7 +206,9 @@ static void GenerateHqAudio(struct MixerSource *chan, struct HqChannelState *hqC
         stepRate = ratioFromC4 * zone->pitchScaleAtC4 * entry->pitchScale * sampleRateReciprocal;
     }
 
-    // SF2 2-pole resonant low-pass filter (updated once per 60 Hz frame)
+    // SF2 2-pole resonant low-pass filter (updated once per 60 Hz frame).
+    // Always run continuously for filtered zones (never toggle ON/OFF mid-note while fltZ1/fltZ2 == 0,
+    // which otherwise injects a zero-state click on frame 1..3 when modEnv crosses the bypass threshold).
     bool32 useFilter = FALSE;
     float b0 = 1.0f, b1 = 0.0f, b2 = 0.0f, a1 = 0.0f, a2 = 0.0f;
     if (zone->flags & HQ_ZONE_FLAG_FILTER)
@@ -223,25 +225,22 @@ static void GenerateHqAudio(struct MixerSource *chan, struct HqChannelState *hqC
         else if (effCents > 13500.0f)
             effCents = 13500.0f;
 
-        if (effCents < 13200.0f || zone->filterQ_cB > 0)
-        {
-            float fcHz = 8.176f * powf(2.0f, effCents / 1200.0f);
-            float maxFc = 0.45f / sampleRateReciprocal;
-            if (fcHz > maxFc)
-                fcHz = maxFc;
-            float w0 = 6.283185307f * fcHz * sampleRateReciprocal;
-            float cosW0 = cosf(w0);
-            float sinW0 = sinf(w0);
-            float qLin = 0.70710678f * powf(10.0f, (float)zone->filterQ_cB / 200.0f);
-            float alpha = sinW0 / (2.0f * qLin);
-            float invA0 = 1.0f / (1.0f + alpha);
-            b0 = (1.0f - cosW0) * 0.5f * invA0;
-            b1 = (1.0f - cosW0) * invA0;
-            b2 = b0;
-            a1 = (-2.0f * cosW0) * invA0;
-            a2 = (1.0f - alpha) * invA0;
-            useFilter = TRUE;
-        }
+        float fcHz = 8.176f * powf(2.0f, effCents / 1200.0f);
+        float maxFc = 0.45f / sampleRateReciprocal;
+        if (fcHz > maxFc)
+            fcHz = maxFc;
+        float w0 = 6.283185307f * fcHz * sampleRateReciprocal;
+        float cosW0 = cosf(w0);
+        float sinW0 = sinf(w0);
+        float qLin = 0.70710678f * powf(10.0f, (float)zone->filterQ_cB / 200.0f);
+        float alpha = sinW0 / (2.0f * qLin);
+        float invA0 = 1.0f / (1.0f + alpha);
+        b0 = (1.0f - cosW0) * 0.5f * invA0;
+        b1 = (1.0f - cosW0) * invA0;
+        b2 = b0;
+        a1 = (-2.0f * cosW0) * invA0;
+        a2 = (1.0f - alpha) * invA0;
+        useFilter = TRUE;
 
         float sus = 1.0f - ((float)zone->modEnvSustain / 1000.0f);
         hqChan->modEnv = sus + (hqChan->modEnv - sus) * zone->modEnvDecayCoeff;

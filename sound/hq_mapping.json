@@ -46,8 +46,8 @@
     { "wave": "DirectSoundWaveData_sc88pro_trumpet_84", "bank": 0, "preset": 56, "gain": 0.95 },
     { "wave": "DirectSoundWaveData_sc88pro_tuba_39", "bank": 0, "preset": 58, "gain": 1.0 },
     { "wave": "DirectSoundWaveData_sc88pro_tuba_51", "bank": 0, "preset": 58, "gain": 1.0 },
-    { "wave": "DirectSoundWaveData_sc88pro_french_horn_60", "bank": 0, "preset": 60, "gain": 0.95 },
-    { "wave": "DirectSoundWaveData_sc88pro_french_horn_72", "bank": 0, "preset": 60, "gain": 0.95 },
+    { "wave": "DirectSoundWaveData_sc88pro_french_horn_60", "bank": 1, "preset": 60, "gain": 1.30 },
+    { "wave": "DirectSoundWaveData_sc88pro_french_horn_72", "bank": 1, "preset": 60, "gain": 1.30 },
 
     { "wave": "DirectSoundWaveData_sd90_classical_oboe", "bank": 0, "preset": 68, "gain": 0.95 },
     { "wave": "DirectSoundWaveData_sc88pro_flute", "bank": 0, "preset": 73, "gain": 0.95 },

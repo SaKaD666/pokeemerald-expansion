@@ -243,21 +243,55 @@ def parse_soundfont(sf_path):
     }
 
 
+def merge_mod_lists(global_mods, local_mods):
+    """Merge global and zone modulator lists per SF2 2.01 §8.2.4 (local overrides matching global)."""
+    merged = list(global_mods)
+    for m in local_mods:
+        key = (m[0], m[1], m[3], m[4])
+        replaced = False
+        for i, gm in enumerate(merged):
+            if (gm[0], gm[1], gm[3], gm[4]) == key:
+                merged[i] = m
+                replaced = True
+                break
+        if not replaced:
+            merged.append(m)
+    return merged
+
+
 def eval_filter_mods(imods, pmods, mid_key):
-    """Extract key-tracking cents offset and velocity-to-filter modulator from SF2 mod lists.
-    Per SF2 spec: imod(0x102) overrides the default -2400c vel->fc modulator, while pmods add on top."""
+    """Extract key-tracking cents offset, velocity-to-filter modulator, and velocity startAddrOff
+    from SF2 mod lists.
+    Per SF2 spec:
+      - imod(src=0x102, dst=8, amtSrc=0) overrides the default -2400c vel->fc modulator;
+        imod(src=0x102, dst=8, amtSrc=0xD02) is a separate default (vel*key->fc) and MUST NOT
+        overwrite the amtSrc=0 modulator (fixes Trumpet & Fast Strings in GeneralUser-GS).
+      - dst=11 (vel -> modEnvToFilterFc) is folded into vel_fc (weighted by 0.7) so loud
+        brass/EP/bass notes open dynamically as authored (e.g. French Horn +6000c, Trumpet -2000c).
+      - dst=0 (vel -> startAddrOff) is evaluated at nominal forte velocity (100/127) to skip
+        recorded slow-swell lead-ins when authored (e.g. French Horns)."""
     key_cents = 0
-    # SF2 default modulator: Note-On velocity -> filterFc, src=0x102 (neg linear), amt=-2400c
-    vel_neg_cents = -2400
+    # SF2 default modulator #1: Note-On velocity -> filterFc, src=0x102 (neg linear), amtSrc=0, amt=-2400c
+    vel_neg_default = -2400
+    vel_neg_extra = 0
     vel_pos_cents = 0
+    start_off_mod = 0
 
     for src, dst, amt, amt_src, _trans in imods:
-        if dst != GEN_INITIAL_FILTER_FC or (src & 0x80) != 0:
+        if (src & 0x80) != 0:
             continue
         ctrl = src & 0x7F
         direction = (src >> 8) & 1
         polarity = (src >> 9) & 1
-        if ctrl == 3:
+        if dst == GEN_START_ADDRS_OFFSET and ctrl == 2 and amt > 0:
+            # Nominal forte velocity (100/127 ~= 0.79)
+            v = (1.0 - 100.0 / 127.0) if direction else (100.0 / 127.0)
+            start_off_mod += int(round(amt * v))
+            continue
+        if dst not in (GEN_INITIAL_FILTER_FC, GEN_MOD_ENV_TO_FILTER_FC):
+            continue
+        weight = 1.0 if dst == GEN_INITIAL_FILTER_FC else 0.70
+        if ctrl == 3 and dst == GEN_INITIAL_FILTER_FC:
             v = float(mid_key) / 127.0
             if direction:
                 v = 1.0 - v
@@ -265,20 +299,25 @@ def eval_filter_mods(imods, pmods, mid_key):
                 v = 2.0 * v - 1.0
             key_cents += int(round(amt * v))
         elif ctrl == 2:
-            if src == 0x102 and amt_src in (0, 0xD02):
-                vel_neg_cents = amt
+            if dst == GEN_INITIAL_FILTER_FC and src == 0x102 and amt_src == 0:
+                vel_neg_default = amt
+            elif dst == GEN_INITIAL_FILTER_FC and src == 0x102 and amt_src == 0xD02:
+                # Separate default vel*key->fc modulator; ignore amt=0 disable-overrides
+                if amt != 0:
+                    vel_neg_extra += int(round(amt * (float(mid_key) / 127.0)))
             elif direction == 1:
-                vel_neg_cents += amt
+                vel_neg_extra += int(round(amt * weight))
             else:
-                vel_pos_cents += amt
+                vel_pos_cents += int(round(amt * weight))
 
     for src, dst, amt, _amt_src, _trans in pmods:
-        if dst != GEN_INITIAL_FILTER_FC or (src & 0x80) != 0:
+        if dst not in (GEN_INITIAL_FILTER_FC, GEN_MOD_ENV_TO_FILTER_FC) or (src & 0x80) != 0:
             continue
         ctrl = src & 0x7F
         direction = (src >> 8) & 1
         polarity = (src >> 9) & 1
-        if ctrl == 3:
+        weight = 1.0 if dst == GEN_INITIAL_FILTER_FC else 0.70
+        if ctrl == 3 and dst == GEN_INITIAL_FILTER_FC:
             v = float(mid_key) / 127.0
             if direction:
                 v = 1.0 - v
@@ -287,13 +326,14 @@ def eval_filter_mods(imods, pmods, mid_key):
             key_cents += int(round(amt * v))
         elif ctrl == 2:
             if direction == 1:
-                vel_neg_cents += amt
+                vel_neg_extra += int(round(amt * weight))
             else:
-                vel_pos_cents += amt
+                vel_pos_cents += int(round(amt * weight))
 
+    vel_neg_cents = vel_neg_default + vel_neg_extra
     if abs(vel_pos_cents) > abs(vel_neg_cents):
-        return key_cents, vel_pos_cents, False
-    return key_cents, vel_neg_cents, True
+        return key_cents, vel_pos_cents, False, start_off_mod
+    return key_cents, vel_neg_cents, True, start_off_mod
 
 
 def extract_preset_zones(sf, target_bank, target_preset):
@@ -378,7 +418,7 @@ def extract_preset_zones(sf, target_bank, target_preset):
 
             eff_ig = dict(global_igens)
             eff_ig.update(ig)
-            eff_imods = global_imods + im
+            eff_imods = merge_mod_lists(global_imods, im)
 
             i_kr = eff_ig.get(GEN_KEY_RANGE, 0x7F00)
             i_klo, i_khi = i_kr & 0xFF, (i_kr >> 8) & 0xFF
@@ -419,7 +459,8 @@ def extract_preset_zones(sf, target_bank, target_preset):
 
             # SF2 filter & modulation envelope parameters
             mid_key = (klo + khi) // 2
-            key_fc_off, vel_fc_cents, vel_fc_neg = eval_filter_mods(eff_imods, eff_pmods, mid_key)
+            key_fc_off, vel_fc_cents, vel_fc_neg, start_off_mod = eval_filter_mods(eff_imods, eff_pmods, mid_key)
+            start_off += start_off_mod
             fc_cents = eff_ig.get(GEN_INITIAL_FILTER_FC, 13500) + eff_pg.get(GEN_INITIAL_FILTER_FC, 0) + key_fc_off
             fc_cents = max(1500, min(13500, fc_cents))
             q_cb = max(0, min(120, eff_ig.get(GEN_INITIAL_FILTER_Q, 0) + eff_pg.get(GEN_INITIAL_FILTER_Q, 0)))
@@ -557,6 +598,31 @@ def load_zone_pcm(sf, zone):
         rel_loop_start = 0
         rel_loop_end = 0
 
+    # Trim dead leading digital silence (< 5% of peak) snapped back to a zero-crossing so
+    # staccato GBA notes (e.g. Trumpet-A#3/E4 12-13 ms silence, Tuba 15-20 ms) hit on time.
+    # Never trims into the loop region or more than 25% of an unlooped sample.
+    peak = max(abs(x) for x in pcm)
+    if peak >= 32:
+        thresh = int(peak * 0.05)
+        first_active = 0
+        for idx, x in enumerate(pcm):
+            if abs(x) >= thresh:
+                first_active = idx
+                break
+        max_trim = (rel_loop_start - 64) if (looped and rel_loop_start > 64) else (length // 4)
+        if first_active > 16 and max_trim > 16:
+            trim = min(first_active, max_trim)
+            zc = trim
+            while zc > 0 and zc > trim - 128:
+                if (pcm[zc - 1] <= 0 <= pcm[zc]) or (pcm[zc - 1] >= 0 >= pcm[zc]):
+                    break
+                zc -= 1
+            if zc > 8:
+                pcm = pcm[zc:]
+                if looped:
+                    rel_loop_start -= zc
+                    rel_loop_end -= zc
+
     return pcm, rel_loop_start, rel_loop_end, sample_rate
 
 
@@ -661,13 +727,13 @@ def compile_bank(sf_path, mapping_path, out_dir, fmt):
                     while len(sample_blob) & 3:
                         sample_blob.append(0)
                     s_off = len(sample_blob)
-                    # Keep short waveforms (<= 512 frames) or zones with IMA-ADPCM SNR < 24 dB
-                    # (e.g. bright high trumpets, cymbals, distortion guitar) in lossless PCM16
+                    # Keep short waveforms (<= 512 frames) or zones with IMA-ADPCM SNR < 26 dB
+                    # (e.g. all 7 Hoenn Trumpet zones, cymbals, distortion guitar) in lossless PCM16
                     # to avoid ADPCM slope-overload fuzz while keeping 4:1 compression on warm/long samples.
                     zone_adpcm = use_adpcm and (len(pcm) > 512)
                     if zone_adpcm:
                         enc, l_pred, l_step = encode_ima_adpcm(pcm, l_start if l_end > l_start else 0)
-                        if ima_adpcm_snr_db(pcm, enc) < 24.0:
+                        if ima_adpcm_snr_db(pcm, enc) < 26.0:
                             zone_adpcm = False
                     if zone_adpcm:
                         sample_blob.extend(enc)
@@ -686,7 +752,7 @@ def compile_bank(sf_path, mapping_path, out_dir, fmt):
                     flags |= HQ_ZONE_FLAG_LOOP
                 if zone_adpcm:
                     flags |= HQ_ZONE_FLAG_ADPCM
-                if z["filterFcCents"] < 13200 or z["filterQ_cB"] > 0:
+                if z["filterFcCents"] < 13200 or z["filterQ_cB"] > 0 or z["filterVelCents"] != 0:
                     flags |= HQ_ZONE_FLAG_FILTER
                 if z["filterVelNeg"]:
                     flags |= HQ_ZONE_FLAG_FILTER_VEL_NEG
