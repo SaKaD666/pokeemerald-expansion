@@ -54,6 +54,7 @@ else
 endif
 TILE_RENDERER ?= RENDERER_EASY_DRAW
 VIDEO_BACKEND ?= CPU
+AUDIO_BACKEND ?= LEGACY
 TURBO_VK_DIR  ?= $(CURDIR)/.cache/deps/turbo-vulkan
 GLSLC         ?= glslc
 ASAN          ?= 0
@@ -281,6 +282,14 @@ ifeq ($(VIDEO_BACKEND),VULKAN)
   PORTABLE_LIBS += $(VK_LIBS)
 endif
 endif
+ifeq ($(filter $(AUDIO_BACKEND),LEGACY HQ),)
+  $(error Invalid AUDIO_BACKEND '$(AUDIO_BACKEND)'. Expected LEGACY or HQ)
+endif
+ifeq ($(AUDIO_BACKEND),HQ)
+  PORTABLE_CFLAGS += -DAUDIO_BACKEND_HQ
+  PORTABLE_PLATFORM_CPPFLAGS += -DAUDIO_BACKEND_HQ
+  CPPFLAGS += -DAUDIO_BACKEND_HQ
+endif
 endif
 ifeq ($(RELEASE),1)
 	override CPPFLAGS += -DRELEASE
@@ -495,6 +504,15 @@ else ifeq ($(TILE_RENDERER),RENDERER_FAST_DRAW)
 endif
   C_SRCS := $(filter-out $(wildcard $(C_SUBDIR)/platform/vulkan/*.c),$(C_SRCS))
 endif
+ifeq ($(AUDIO_BACKEND),HQ)
+  C_SRCS := $(filter-out src/sound_mixer.c,$(C_SRCS))
+  HQ_AUDIO_SRCS := $(wildcard $(C_SUBDIR)/platform/audio/*.c)
+  C_SRCS := $(sort $(C_SRCS) $(HQ_AUDIO_SRCS))
+else
+  C_SRCS := $(filter-out $(wildcard $(C_SUBDIR)/platform/audio/*.c),$(C_SRCS))
+endif
+else
+  C_SRCS := $(filter-out $(wildcard $(C_SUBDIR)/platform/audio/*.c),$(C_SRCS))
 endif
 C_OBJS := $(patsubst $(C_SUBDIR)/%.c,$(C_BUILDDIR)/%.o,$(C_SRCS))
 
@@ -668,6 +686,21 @@ $(RENDERER_STAMP): FORCE
 	@mkdir -p $(dir $@)
 	@echo "$(TILE_RENDERER)" | cmp -s - $@ || echo "$(TILE_RENDERER)" > $@
 
+AUDIO_STAMP := build/$(PORTABLE_DIR)/.audio_backend.stamp
+$(AUDIO_STAMP): FORCE
+	@mkdir -p $(dir $@)
+	@echo "$(AUDIO_BACKEND)" | cmp -s - $@ || echo "$(AUDIO_BACKEND)" > $@
+
+ifeq ($(PORTABLE)-$(AUDIO_BACKEND),1-HQ)
+$(C_BUILDDIR)/platform/audio/%.o: $(C_SUBDIR)/platform/audio/%.c $(AUDIO_STAMP)
+	@mkdir -p $(dir $@)
+	$(PORTABLE_CC) $(PORTABLE_PLATFORM_CPPFLAGS) $(PORTABLE_CFLAGS) -c $< -o $@
+endif
+
+ifeq ($(PORTABLE),1)
+$(C_BUILDDIR)/m4a.o $(C_BUILDDIR)/music_player.o $(C_BUILDDIR)/pokedex_cry_screen.o $(C_BUILDDIR)/sound_mixer.o: $(AUDIO_STAMP)
+endif
+
 ifeq ($(PORTABLE)-$(VIDEO_BACKEND),1-VULKAN)
 SHADER_SRCS := $(wildcard shaders/*.vert shaders/*.frag shaders/*.comp)
 SHADER_SPVS := $(patsubst shaders/%,$(SHADER_BUILDDIR)/%.spv,$(SHADER_SRCS))
@@ -693,7 +726,7 @@ $(C_BUILDDIR)/platform/vulkan/%.o: $(C_SUBDIR)/platform/vulkan/%.c $(RENDERER_ST
 $(filter $(C_BUILDDIR)/platform/%,$(C_OBJS)): $(SHADER_HEADERS)
 endif
 
-$(C_BUILDDIR)/platform/%.o: $(C_SUBDIR)/platform/%.c $(RENDERER_STAMP)
+$(C_BUILDDIR)/platform/%.o: $(C_SUBDIR)/platform/%.c $(RENDERER_STAMP) $(AUDIO_STAMP)
 ifeq ($(PORTABLE),1)
 	@mkdir -p $(dir $@)
 	$(PORTABLE_CC) $(PORTABLE_PLATFORM_CPPFLAGS) $(PORTABLE_CFLAGS) -c $< -o $@

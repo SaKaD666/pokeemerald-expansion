@@ -4,6 +4,9 @@
 #ifdef PORTABLE
 #include "cgb_audio.h"
 #include "sound_mixer.h"
+#ifdef AUDIO_BACKEND_HQ
+#include "platform/audio/hq_mixer.h"
+#endif
 void RunMixerFrame(void);
 #endif
 
@@ -148,6 +151,9 @@ void m4aSoundInit(void)
     mixer->cgbCalcFreqFunc = MidiKeyToCgbFreq;
     mixer->mp2kEventFuncTable = (void (**)(void))gMPlayJumpTable;
     mixer->mp2kEventNxxFunc = MP2K_event_nxx;
+#ifdef AUDIO_BACKEND_HQ
+    HqAudio_Init();
+#endif
     gSoundInit = TRUE;
 #endif
 }
@@ -623,6 +629,10 @@ void SoundClear(void)
             chan = (void *)((uintptr_t)chan + sizeof(struct CgbChannel));
         }
     }
+
+#if defined(PORTABLE) && defined(AUDIO_BACKEND_HQ)
+    HqAudio_Clear();
+#endif
 
     soundInfo->ident = ID_NUMBER;
 }
