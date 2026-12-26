@@ -91,7 +91,6 @@ struct VkContext
     VkDeviceMemory frameImageMem[VK_FRAMES_IN_FLIGHT];
     VkImageView frameImageView[VK_FRAMES_IN_FLIGHT];
     VkSampler frameSampler;
-    bool frameImageInReadOnly[VK_FRAMES_IN_FLIGHT];
 
     VkImage lcdTileImages[VK_LCD_TILE_COUNT];
     VkDeviceMemory lcdTileMem[VK_LCD_TILE_COUNT];
@@ -913,7 +912,6 @@ static bool CreateFrameResources(void)
             fprintf(stderr, "vk: vkCreateImageView(frameImage %u) failed (%d)\n", i, (int)res);
             return false;
         }
-        sVk.frameImageInReadOnly[i] = false;
     }
 
     VkSamplerCreateInfo sampInfo = {
@@ -1856,9 +1854,9 @@ void Video_PresentPpuFrame(void)
 
     VkImageMemoryBarrier toCompute = {
         .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER,
-        .srcAccessMask = sVk.frameImageInReadOnly[f] ? VK_ACCESS_SHADER_READ_BIT : 0,
+        .srcAccessMask = 0,
         .dstAccessMask = VK_ACCESS_SHADER_WRITE_BIT,
-        .oldLayout = sVk.frameImageInReadOnly[f] ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL : VK_IMAGE_LAYOUT_UNDEFINED,
+        .oldLayout = VK_IMAGE_LAYOUT_UNDEFINED,
         .newLayout = VK_IMAGE_LAYOUT_GENERAL,
         .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
         .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
@@ -1866,7 +1864,7 @@ void Video_PresentPpuFrame(void)
         .subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 },
     };
     vkCmdPipelineBarrier(cmd,
-        sVk.frameImageInReadOnly[f] ? VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT : VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
+        VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
         VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
         0, 0, NULL, 0, NULL, 1, &toCompute);
 
@@ -1900,7 +1898,6 @@ void Video_PresentPpuFrame(void)
         VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
         VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
         0, 0, NULL, 0, NULL, 1, &toSample);
-    sVk.frameImageInReadOnly[f] = true;
 
     RecordPresentPass(cmd, f, imageIndex, ppuVp.outW, ppuVp.outH);
 #ifdef VK_PERF_LOG
