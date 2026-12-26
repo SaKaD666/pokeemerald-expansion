@@ -828,35 +828,4 @@ void m4aSoundVSync(void)
     }
 #endif
 }
-
-#if 0
-// In:
-// - wav: pointer to sample
-// - key: the note after being transposed. If pitch bend puts it between notes, then the note below.
-// - pitch: how many 256ths of a semitone above `key` the current note is.
-// Out:
-// - The frequency in Hz at which the sample should be played back.
-
-u32 MidiKeyToFreq(struct WaveData2 *wav, u8 key, u8 pitch) {
-    if (key > 178) {
-        key = 178;
-        pitch = 255;
-    }
-    
-    // Alternatively, note = key % 12 and octave = 14 - (key / 12)
-    u8 note = gScaleTable[key] & 0xF;
-    u8 octave = gScaleTable[key] >> 4;
-    u8 nextNote = gScaleTable[key + 1] & 0xF;
-    u8 nextOctave = gScaleTable[key + 1] >> 4;
-    
-    u32 baseFreq1 = gFreqTable[note] >> octave;
-    u32 baseFreq2 = gFreqTable[nextNote] >> nextOctave;
-    
-    u32 freqDifference = umul3232H32(baseFreq2 - baseFreq1, pitch << 24);
-    // This is added by me. The real GBA and GBA BIOS don't verify this address, and as a result the
-    // BIOS's memory can be dumped.
-    u32 freq = SafeDereferenceU32(&wav->freq);
-    return umul3232H32(freq, baseFreq1 + freqDifference);
-}
-#endif
 #endif //PORTABLE
