@@ -6,9 +6,6 @@
 #include "malloc.h"
 #include "menu.h"
 #include "decompress.h"
-#ifdef PORTABLE
-#include "platform/system.h"
-#endif
 
 #define DISPCNT_ALL_BG_AND_MODE_BITS    (DISPCNT_BG_ALL_ON | 0x7)
 
@@ -469,7 +466,7 @@ u16 LoadBgTilesComp(u32 bg, const void *src, u16 size, u16 destOffset, bool8 com
         return -1;
     }
 
-    sDmaBusyBitfield[cursor / 0x20] |= (1 << (cursor % 0x20));
+    sDmaBusyBitfield[cursor / 0x20] |= (1u << (cursor % 0x20));
 
     if (gWindowTileAutoAllocEnabled == TRUE)
         BgTileAllocOp(bg, tileOffset / 0x20, size / 0x20, 1);
@@ -486,7 +483,7 @@ u16 LoadBgTilemap(u32 bg, const void *src, u16 size, u16 destOffset)
         return -1;
     }
 
-    sDmaBusyBitfield[cursor / 0x20] |= (1 << (cursor % 0x20));
+    sDmaBusyBitfield[cursor / 0x20] |= (1u << (cursor % 0x20));
 
     return cursor;
 }
@@ -495,17 +492,12 @@ bool32 IsDma3ManagerBusyWithBgCopy(void)
 {
     int i;
 
-#ifdef PORTABLE
-    RunDMAsAndVBlank();
-    return FALSE;
-#endif
-
     for (i = 0; i < 0x80; i++)
     {
         u8 div = i / 0x20;
         u8 mod = i % 0x20;
 
-        if ((sDmaBusyBitfield[div] & (1 << mod)))
+        if ((sDmaBusyBitfield[div] & (1u << mod)))
         {
             s8 reqSpace = CheckForSpaceForDma3Request(i);
             if (reqSpace == -1)
@@ -513,7 +505,7 @@ bool32 IsDma3ManagerBusyWithBgCopy(void)
                 return TRUE;
             }
 
-            sDmaBusyBitfield[div] &= ~(1 << mod);
+            sDmaBusyBitfield[div] &= ~(1u << mod);
         }
     }
 
