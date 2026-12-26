@@ -10,11 +10,11 @@
     { "wave": "DirectSoundWaveData_sd90_classical_detuned_ep1_low", "bank": 8, "preset": 4, "gain": 0.95 },
     { "wave": "DirectSoundWaveData_sd90_classical_detuned_ep1_high", "bank": 8, "preset": 4, "transpose": 12, "gain": 0.95 },
 
-    { "wave": "DirectSoundWaveData_sc88pro_glockenspiel", "bank": 0, "preset": 9, "transpose": 24, "gain": 0.85 },
+    { "wave": "DirectSoundWaveData_sc88pro_glockenspiel", "bank": 0, "preset": 9, "gain": 0.90 },
     { "wave": "DirectSoundWaveData_sc88pro_xylophone", "bank": 0, "preset": 13, "preferLoop": false, "gain": 0.95 },
-    { "wave": "DirectSoundWaveData_sc88pro_tubular_bell", "bank": 0, "preset": 14, "transpose": -12, "gain": 0.95 },
+    { "wave": "DirectSoundWaveData_sc88pro_tubular_bell", "bank": 0, "preset": 14, "gain": 0.95 },
 
-    { "wave": "DirectSoundWaveData_sc88pro_organ2", "bank": 0, "preset": 16, "transpose": -12, "gain": 0.90 },
+    { "wave": "DirectSoundWaveData_sc88pro_organ2", "bank": 0, "preset": 16, "gain": 0.90 },
     { "wave": "DirectSoundWaveData_sc88pro_church_organ3_low", "bank": 0, "preset": 19, "gain": 0.90 },
     { "wave": "DirectSoundWaveData_sc88pro_church_organ3_high", "bank": 0, "preset": 19, "gain": 0.90 },
     { "wave": "DirectSoundWaveData_sc88pro_accordion", "bank": 0, "preset": 21, "gain": 0.90 },

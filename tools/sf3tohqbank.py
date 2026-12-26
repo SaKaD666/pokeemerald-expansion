@@ -137,6 +137,46 @@ def encode_ima_adpcm(pcm_samples, loop_start=0):
     return bytes(out), loop_pred, loop_step_idx
 
 
+def ima_adpcm_snr_db(pcm_samples, encoded_bytes):
+    """Compute SNR (dB) of IMA-ADPCM encoded bytes against original PCM16 samples."""
+    pred = 0
+    step_idx = 0
+    sig_pow = 0.0
+    err_pow = 0.0
+    step_table = IMA_STEP_TABLE
+    idx_table = IMA_INDEX_TABLE
+    for i, ref in enumerate(pcm_samples):
+        b = encoded_bytes[i >> 1]
+        nib = (b >> 4) if (i & 1) else (b & 0x0F)
+        step = step_table[step_idx]
+        diff = step >> 3
+        if nib & 4:
+            diff += step
+        if nib & 2:
+            diff += step >> 1
+        if nib & 1:
+            diff += step >> 2
+        if nib & 8:
+            pred -= diff
+        else:
+            pred += diff
+        if pred > 32767:
+            pred = 32767
+        elif pred < -32768:
+            pred = -32768
+        step_idx += idx_table[nib]
+        if step_idx < 0:
+            step_idx = 0
+        elif step_idx > 88:
+            step_idx = 88
+        sig_pow += float(ref) * float(ref)
+        e = float(pred - ref)
+        err_pow += e * e
+    if sig_pow <= 0.0 or err_pow <= 0.0:
+        return 99.0
+    return 10.0 * math.log10(sig_pow / err_pow)
+
+
 def decode_vorbis_bytes_ffmpeg(ogg_bytes):
     """Decode an Ogg Vorbis stream to mono signed 16-bit little-endian PCM via ffmpeg."""
     proc = subprocess.run(
@@ -621,11 +661,15 @@ def compile_bank(sf_path, mapping_path, out_dir, fmt):
                     while len(sample_blob) & 3:
                         sample_blob.append(0)
                     s_off = len(sample_blob)
-                    # Keep tiny single-cycle/high-octave waveforms (<= 512 frames) in lossless PCM16
-                    # even in ADPCM mode: avoids IMA-ADPCM ramp-up error on short waves for <25 KiB cost.
+                    # Keep short waveforms (<= 512 frames) or zones with IMA-ADPCM SNR < 24 dB
+                    # (e.g. bright high trumpets, cymbals, distortion guitar) in lossless PCM16
+                    # to avoid ADPCM slope-overload fuzz while keeping 4:1 compression on warm/long samples.
                     zone_adpcm = use_adpcm and (len(pcm) > 512)
                     if zone_adpcm:
                         enc, l_pred, l_step = encode_ima_adpcm(pcm, l_start if l_end > l_start else 0)
+                        if ima_adpcm_snr_db(pcm, enc) < 24.0:
+                            zone_adpcm = False
+                    if zone_adpcm:
                         sample_blob.extend(enc)
                         s_bytes = len(enc)
                     else:

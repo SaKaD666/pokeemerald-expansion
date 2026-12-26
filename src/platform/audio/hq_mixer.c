@@ -29,6 +29,7 @@ _Static_assert(offsetof(struct SoundMixerState, outBuffer) == offsetof(struct So
 struct HqChannelState
 {
     bool8 hasLooped;
+    bool8 firstFrame;
     const struct HqMapEntry *mapEntry;
     const struct HqZoneEntry *zone;
     const u8 *sampleBytes;
@@ -40,6 +41,8 @@ struct HqChannelState
     float modEnv;
     float fltZ1;
     float fltZ2;
+    float prevGainL;
+    float prevGainR;
 };
 
 static struct HqChannelState sHqChans[MAX_SAMPLE_CHANNELS];
@@ -47,6 +50,7 @@ static struct HqChannelState sHqChans[MAX_SAMPLE_CHANNELS];
 static inline void ResetHqChan(struct HqChannelState *hqChan)
 {
     hqChan->hasLooped = FALSE;
+    hqChan->firstFrame = TRUE;
     hqChan->mapEntry = NULL;
     hqChan->zone = NULL;
     hqChan->sampleBytes = NULL;
@@ -61,6 +65,8 @@ static inline void ResetHqChan(struct HqChannelState *hqChan)
     hqChan->modEnv = 0.0f;
     hqChan->fltZ1 = 0.0f;
     hqChan->fltZ2 = 0.0f;
+    hqChan->prevGainL = 0.0f;
+    hqChan->prevGainR = 0.0f;
 }
 
 static inline float Hermite4(float t, float y0, float y1, float y2, float y3)
@@ -245,8 +251,29 @@ static void GenerateHqAudio(struct MixerSource *chan, struct HqChannelState *hqC
     float fltZ2 = hqChan->fltZ2;
     float finePos = chan->fw;
 
+    // Anti-click / anti-zipper gain ramp:
+    // On note-on frame 0, ramp 0 -> target over 64 samples (~1.3 ms) to avoid attack clicks
+    // while keeping crisp drum/piano transients. On subsequent frames, ramp smoothly over the frame.
+    u16 rampLen = hqChan->firstFrame ? ((samplesPerFrame < 64) ? samplesPerFrame : 64) : samplesPerFrame;
+    float curGainL = hqChan->prevGainL;
+    float curGainR = hqChan->prevGainR;
+    float dGainL = (rampLen > 0) ? ((gainL - curGainL) / (float)rampLen) : 0.0f;
+    float dGainR = (rampLen > 0) ? ((gainR - curGainR) / (float)rampLen) : 0.0f;
+    hqChan->firstFrame = FALSE;
+
     for (u16 i = 0; i < samplesPerFrame; i++, outBuffer += 2)
     {
+        if (i < rampLen)
+        {
+            curGainL += dGainL;
+            curGainR += dGainR;
+        }
+        else
+        {
+            curGainL = gainL;
+            curGainR = gainR;
+        }
+
         float sample = Hermite4(
             finePos,
             (float)hqChan->ring[0],
@@ -262,8 +289,8 @@ static void GenerateHqAudio(struct MixerSource *chan, struct HqChannelState *hqC
             sample = y;
         }
 
-        outBuffer[1] += sample * gainR;
-        outBuffer[0] += sample * gainL;
+        outBuffer[1] += sample * curGainR;
+        outBuffer[0] += sample * curGainL;
 
         finePos += stepRate;
         u32 step = (u32)finePos;
@@ -296,6 +323,8 @@ static void GenerateHqAudio(struct MixerSource *chan, struct HqChannelState *hqC
         }
     }
 
+    hqChan->prevGainL = gainL;
+    hqChan->prevGainR = gainR;
     hqChan->fltZ1 = (fabsf(fltZ1) < 1e-18f) ? 0.0f : fltZ1;
     hqChan->fltZ2 = (fabsf(fltZ2) < 1e-18f) ? 0.0f : fltZ2;
     chan->fw = finePos;
@@ -412,8 +441,8 @@ static inline bool32 TickEnvelope(struct MixerSource *chan, struct HqChannelStat
 
         if (status & 4)
         {
-            --chan->echoVol;
-            if (chan->echoVol <= 0)
+            // Match real GBA M4A (m4a_1.s): hold envelope at echoVol while counting down echoLen.
+            if (chan->echoLen == 0 || --chan->echoLen == 0)
             {
                 chan->status = 0;
                 ResetHqChan(hqChan);
@@ -437,6 +466,7 @@ static inline bool32 TickEnvelope(struct MixerSource *chan, struct HqChannelStat
             }
             else
             {
+                chan->envelopeVol = echoVol;
                 chan->status |= 4;
                 return TRUE;
             }
@@ -459,6 +489,7 @@ static inline bool32 TickEnvelope(struct MixerSource *chan, struct HqChannelStat
                     }
                     else
                     {
+                        chan->envelopeVol = chan->echoVol;
                         chan->status |= 4;
                         return TRUE;
                     }
