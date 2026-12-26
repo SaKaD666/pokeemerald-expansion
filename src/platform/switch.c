@@ -151,6 +151,36 @@ static void ApplyOperationModeResolution(void)
         nwindowSetDimensions(win, 1280, 720);
 }
 
+static void DrainReleasedAudioBuffers(void)
+{
+    AudioOutBuffer *released = NULL;
+    u32 releasedCount = 0;
+    while (R_SUCCEEDED(audoutGetReleasedAudioOutBuffer(&released, &releasedCount)) && released != NULL)
+    {
+        for (u32 i = 0; i < AUDIO_BUF_COUNT; i++)
+        {
+            if (released == &sAudioOutBufs[i])
+            {
+                sAudioInFlight[i] = false;
+                break;
+            }
+        }
+        released = NULL;
+        releasedCount = 0;
+    }
+}
+
+static void SyncAudioInFlight(void)
+{
+    DrainReleasedAudioBuffers();
+    for (u32 i = 0; i < AUDIO_BUF_COUNT; i++)
+    {
+        bool contains = false;
+        if (R_SUCCEEDED(audoutContainsAudioOutBuffer(&sAudioOutBufs[i], &contains)))
+            sAudioInFlight[i] = contains;
+    }
+}
+
 static void OnAppletHook(AppletHookType hook, void *param)
 {
     (void)param;
@@ -166,15 +196,33 @@ static void OnAppletHook(AppletHookType hook, void *param)
             {
                 audoutStopAudioOut();
                 sAudioRunning = false;
+                if (hosversionAtLeast(4, 0, 0))
+                {
+                    bool flushed = false;
+                    audoutFlushAudioOutBuffers(&flushed);
+                }
+                SyncAudioInFlight();
             }
         }
         else
         {
-            if (sAudioInit && !sAudioRunning && R_SUCCEEDED(audoutStartAudioOut()))
-                sAudioRunning = true;
+            if (sAudioInit && !sAudioRunning)
+            {
+                SyncAudioInFlight();
+                if (R_SUCCEEDED(audoutStartAudioOut()))
+                    sAudioRunning = true;
+            }
         }
         break;
     }
+    case AppletHookType_OnResume:
+        if (sAudioInit && !sAudioRunning && appletGetFocusState() == AppletFocusState_InFocus)
+        {
+            SyncAudioInFlight();
+            if (R_SUCCEEDED(audoutStartAudioOut()))
+                sAudioRunning = true;
+        }
+        break;
 #ifdef VIDEO_BACKEND_VULKAN
     case AppletHookType_OnOperationMode:
         ApplyOperationModeResolution();
@@ -203,6 +251,7 @@ static void SwitchShutdown(void)
         {
             audoutStopAudioOut();
             sAudioRunning = false;
+            DrainReleasedAudioBuffers();
         }
         audoutExit();
         sAudioInit = false;
@@ -371,21 +420,7 @@ void Platform_QueueAudio(float *audioBuffer, s32 byteCount)
     if (!sAudioInit || !sAudioRunning || audioBuffer == NULL || byteCount <= 0)
         return;
 
-    AudioOutBuffer *released = NULL;
-    u32 releasedCount = 0;
-    while (R_SUCCEEDED(audoutGetReleasedAudioOutBuffer(&released, &releasedCount)) && released != NULL)
-    {
-        for (u32 i = 0; i < AUDIO_BUF_COUNT; i++)
-        {
-            if (released == &sAudioOutBufs[i])
-            {
-                sAudioInFlight[i] = false;
-                break;
-            }
-        }
-        released = NULL;
-        releasedCount = 0;
-    }
+    DrainReleasedAudioBuffers();
 
     s32 slot = -1;
     for (s32 i = 0; i < AUDIO_BUF_COUNT; i++)
