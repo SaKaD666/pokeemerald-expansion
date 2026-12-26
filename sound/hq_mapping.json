@@ -72,6 +72,7 @@
     { "wave": "DirectSoundWaveData_unknown_close_hihat", "bank": 128, "preset": 0, "drum": true, "drumKey": 42, "gain": 0.85 },
     { "wave": "DirectSoundWaveData_unknown_open_hihat", "bank": 128, "preset": 0, "drum": true, "drumKey": 46, "gain": 0.85 },
     { "wave": "DirectSoundWaveData_sd90_ambient_tom", "bank": 128, "preset": 0, "drum": true, "drumKey": 45, "gain": 1.0 },
+    { "wave": "DirectSoundWaveData_unused_sc55_tom", "bank": 128, "preset": 0, "drum": true, "drumKey": 47, "gain": 1.0 },
     { "wave": "DirectSoundWaveData_trinity_cymbal_crash", "bank": 128, "preset": 0, "drum": true, "drumKey": 49, "gain": 0.85 },
     { "wave": "DirectSoundWaveData_sc88pro_orchestra_cymbal_crash", "bank": 128, "preset": 48, "drum": true, "drumKey": 59, "gain": 0.85 },
     { "wave": "DirectSoundWaveData_dance_drums_ride_bell", "bank": 128, "preset": 0, "drum": true, "drumKey": 53, "gain": 0.85 },

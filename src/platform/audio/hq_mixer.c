@@ -1,5 +1,6 @@
 #if defined(PORTABLE) && defined(AUDIO_BACKEND_HQ)
 
+#include <math.h>
 #include <stddef.h>
 #include <stdio.h>
 #include <string.h>
@@ -36,6 +37,9 @@ struct HqChannelState
     s16 adpcmPred;
     s8 adpcmStepIdx;
     s16 ring[4];
+    float modEnv;
+    float fltZ1;
+    float fltZ2;
 };
 
 static struct HqChannelState sHqChans[MAX_SAMPLE_CHANNELS];
@@ -54,6 +58,9 @@ static inline void ResetHqChan(struct HqChannelState *hqChan)
     hqChan->ring[1] = 0;
     hqChan->ring[2] = 0;
     hqChan->ring[3] = 0;
+    hqChan->modEnv = 0.0f;
+    hqChan->fltZ1 = 0.0f;
+    hqChan->fltZ2 = 0.0f;
 }
 
 static inline float Hermite4(float t, float y0, float y1, float y2, float y3)
@@ -157,6 +164,9 @@ static void ArmHqChannel(struct MixerSource *chan, struct HqChannelState *hqChan
     hqChan->curIdx = 0;
     hqChan->adpcmPred = 0;
     hqChan->adpcmStepIdx = 0;
+    hqChan->modEnv = 1.0f;
+    hqChan->fltZ1 = 0.0f;
+    hqChan->fltZ2 = 0.0f;
 
     s16 s0 = FetchNextHqDecodedSample(hqChan);
     s16 s1 = FetchNextHqDecodedSample(hqChan);
@@ -180,7 +190,7 @@ static void GenerateHqAudio(struct MixerSource *chan, struct HqChannelState *hqC
     const float gainL = ((float)envL * zoneGain) / (32768.0f * 256.0f);
 
     float stepRate;
-    if ((entry->flags & HQ_MAP_FLAG_DRUM) && (chan->type & 8))
+    if (chan->type & 8)
     {
         stepRate = zone->pitchScaleAtC4 * entry->pitchScale * sampleRateReciprocal;
     }
@@ -190,6 +200,49 @@ static void GenerateHqAudio(struct MixerSource *chan, struct HqChannelState *hqC
         stepRate = ratioFromC4 * zone->pitchScaleAtC4 * entry->pitchScale * sampleRateReciprocal;
     }
 
+    // SF2 2-pole resonant low-pass filter (updated once per 60 Hz frame)
+    bool32 useFilter = FALSE;
+    float b0 = 1.0f, b1 = 0.0f, b2 = 0.0f, a1 = 0.0f, a2 = 0.0f;
+    if (zone->flags & HQ_ZONE_FLAG_FILTER)
+    {
+        float velNorm = (float)chan->velocity / 127.0f;
+        if (velNorm > 1.0f)
+            velNorm = 1.0f;
+        float velFactor = (zone->flags & HQ_ZONE_FLAG_FILTER_VEL_NEG) ? (1.0f - velNorm) : velNorm;
+        float effCents = (float)zone->filterFcCents
+                       + hqChan->modEnv * (float)zone->filterModCents
+                       + velFactor * (float)zone->filterVelCents;
+        if (effCents < 1500.0f)
+            effCents = 1500.0f;
+        else if (effCents > 13500.0f)
+            effCents = 13500.0f;
+
+        if (effCents < 13200.0f || zone->filterQ_cB > 0)
+        {
+            float fcHz = 8.176f * powf(2.0f, effCents / 1200.0f);
+            float maxFc = 0.45f / sampleRateReciprocal;
+            if (fcHz > maxFc)
+                fcHz = maxFc;
+            float w0 = 6.283185307f * fcHz * sampleRateReciprocal;
+            float cosW0 = cosf(w0);
+            float sinW0 = sinf(w0);
+            float qLin = 0.70710678f * powf(10.0f, (float)zone->filterQ_cB / 200.0f);
+            float alpha = sinW0 / (2.0f * qLin);
+            float invA0 = 1.0f / (1.0f + alpha);
+            b0 = (1.0f - cosW0) * 0.5f * invA0;
+            b1 = (1.0f - cosW0) * invA0;
+            b2 = b0;
+            a1 = (-2.0f * cosW0) * invA0;
+            a2 = (1.0f - alpha) * invA0;
+            useFilter = TRUE;
+        }
+
+        float sus = 1.0f - ((float)zone->modEnvSustain / 1000.0f);
+        hqChan->modEnv = sus + (hqChan->modEnv - sus) * zone->modEnvDecayCoeff;
+    }
+
+    float fltZ1 = hqChan->fltZ1;
+    float fltZ2 = hqChan->fltZ2;
     float finePos = chan->fw;
 
     for (u16 i = 0; i < samplesPerFrame; i++, outBuffer += 2)
@@ -200,6 +253,14 @@ static void GenerateHqAudio(struct MixerSource *chan, struct HqChannelState *hqC
             (float)hqChan->ring[1],
             (float)hqChan->ring[2],
             (float)hqChan->ring[3]);
+
+        if (useFilter)
+        {
+            float y = b0 * sample + fltZ1;
+            fltZ1 = b1 * sample - a1 * y + fltZ2;
+            fltZ2 = b2 * sample - a2 * y;
+            sample = y;
+        }
 
         outBuffer[1] += sample * gainR;
         outBuffer[0] += sample * gainL;
@@ -235,6 +296,8 @@ static void GenerateHqAudio(struct MixerSource *chan, struct HqChannelState *hqC
         }
     }
 
+    hqChan->fltZ1 = (fabsf(fltZ1) < 1e-18f) ? 0.0f : fltZ1;
+    hqChan->fltZ2 = (fabsf(fltZ2) < 1e-18f) ? 0.0f : fltZ2;
     chan->fw = finePos;
 }
 

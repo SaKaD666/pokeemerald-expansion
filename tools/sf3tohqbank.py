@@ -19,10 +19,12 @@ import subprocess
 import sys
 
 HQ_BANK_MAGIC = 0x4B425148  # 'HQBK'
-HQ_BANK_VERSION = 1
+HQ_BANK_VERSION = 2
 
 HQ_ZONE_FLAG_LOOP = 1 << 0
 HQ_ZONE_FLAG_ADPCM = 1 << 1
+HQ_ZONE_FLAG_FILTER = 1 << 2
+HQ_ZONE_FLAG_FILTER_VEL_NEG = 1 << 3
 
 HQ_MAP_FLAG_DRUM = 1 << 0
 
@@ -32,7 +34,12 @@ GEN_END_ADDRS_OFFSET = 1
 GEN_STARTLOOP_ADDRS_OFFSET = 2
 GEN_ENDLOOP_ADDRS_OFFSET = 3
 GEN_START_ADDRS_COARSE_OFFSET = 4
+GEN_INITIAL_FILTER_FC = 8
+GEN_INITIAL_FILTER_Q = 9
+GEN_MOD_ENV_TO_FILTER_FC = 11
 GEN_END_ADDRS_COARSE_OFFSET = 12
+GEN_DECAY_MOD_ENV = 28
+GEN_SUSTAIN_MOD_ENV = 29
 GEN_INSTRUMENT = 41
 GEN_KEY_RANGE = 43
 GEN_VEL_RANGE = 44
@@ -186,12 +193,67 @@ def parse_soundfont(sf_path):
         "phdrs": unpack_list(chunks[b"phdr"], "<20sHHHIII"),
         "pbags": unpack_list(chunks[b"pbag"], "<HH"),
         "pgens": unpack_list(chunks[b"pgen"], "<Hh"),
+        "pmods": unpack_list(chunks[b"pmod"], "<HHhHH") if b"pmod" in chunks else [],
         "insts": unpack_list(chunks[b"inst"], "<20sH"),
         "ibags": unpack_list(chunks[b"ibag"], "<HH"),
         "igens": unpack_list(chunks[b"igen"], "<Hh"),
+        "imods": unpack_list(chunks[b"imod"], "<HHhHH") if b"imod" in chunks else [],
         "shdrs": unpack_list(chunks[b"shdr"], "<20sIIIIIBbHH"),
         "smpl": chunks[b"smpl"],
     }
+
+
+def eval_filter_mods(imods, pmods, mid_key):
+    """Extract key-tracking cents offset and velocity-to-filter modulator from SF2 mod lists.
+    Per SF2 spec: imod(0x102) overrides the default -2400c vel->fc modulator, while pmods add on top."""
+    key_cents = 0
+    # SF2 default modulator: Note-On velocity -> filterFc, src=0x102 (neg linear), amt=-2400c
+    vel_neg_cents = -2400
+    vel_pos_cents = 0
+
+    for src, dst, amt, amt_src, _trans in imods:
+        if dst != GEN_INITIAL_FILTER_FC or (src & 0x80) != 0:
+            continue
+        ctrl = src & 0x7F
+        direction = (src >> 8) & 1
+        polarity = (src >> 9) & 1
+        if ctrl == 3:
+            v = float(mid_key) / 127.0
+            if direction:
+                v = 1.0 - v
+            if polarity:
+                v = 2.0 * v - 1.0
+            key_cents += int(round(amt * v))
+        elif ctrl == 2:
+            if src == 0x102 and amt_src in (0, 0xD02):
+                vel_neg_cents = amt
+            elif direction == 1:
+                vel_neg_cents += amt
+            else:
+                vel_pos_cents += amt
+
+    for src, dst, amt, _amt_src, _trans in pmods:
+        if dst != GEN_INITIAL_FILTER_FC or (src & 0x80) != 0:
+            continue
+        ctrl = src & 0x7F
+        direction = (src >> 8) & 1
+        polarity = (src >> 9) & 1
+        if ctrl == 3:
+            v = float(mid_key) / 127.0
+            if direction:
+                v = 1.0 - v
+            if polarity:
+                v = 2.0 * v - 1.0
+            key_cents += int(round(amt * v))
+        elif ctrl == 2:
+            if direction == 1:
+                vel_neg_cents += amt
+            else:
+                vel_pos_cents += amt
+
+    if abs(vel_pos_cents) > abs(vel_neg_cents):
+        return key_cents, vel_pos_cents, False
+    return key_cents, vel_neg_cents, True
 
 
 def extract_preset_zones(sf, target_bank, target_preset):
@@ -199,9 +261,11 @@ def extract_preset_zones(sf, target_bank, target_preset):
     phdrs = sf["phdrs"]
     pbags = sf["pbags"]
     pgens = sf["pgens"]
+    pmods = sf["pmods"]
     insts = sf["insts"]
     ibags = sf["ibags"]
     igens = sf["igens"]
+    imods = sf["imods"]
     shdrs = sf["shdrs"]
 
     preset_idx = None
@@ -217,15 +281,20 @@ def extract_preset_zones(sf, target_bank, target_preset):
     pbag0 = phdrs[preset_idx][3]
     pbag1 = phdrs[preset_idx + 1][3]
     global_pgens = {}
+    global_pmods = []
     first_pbag = True
     raw_zones = []
 
     for pb in range(pbag0, pbag1):
         g0 = pbags[pb][0]
         g1 = pbags[pb + 1][0]
+        m0 = pbags[pb][1]
+        m1 = pbags[pb + 1][1]
         pg = dict(pgens[g0:g1])
+        pm = pmods[m0:m1] if pmods else []
         if first_pbag and GEN_INSTRUMENT not in pg:
             global_pgens = pg
+            global_pmods = pm
             first_pbag = False
             continue
         first_pbag = False
@@ -235,6 +304,7 @@ def extract_preset_zones(sf, target_bank, target_preset):
         # Merge global pbag + local pbag (local overrides global)
         eff_pg = dict(global_pgens)
         eff_pg.update(pg)
+        eff_pmods = global_pmods + pm
 
         p_kr = eff_pg.get(GEN_KEY_RANGE, 0x7F00)
         p_klo, p_khi = p_kr & 0xFF, (p_kr >> 8) & 0xFF
@@ -247,14 +317,19 @@ def extract_preset_zones(sf, target_bank, target_preset):
         ib0 = insts[inst_id][1]
         ib1 = insts[inst_id + 1][1]
         global_igens = {}
+        global_imods = []
         first_ibag = True
 
         for ib in range(ib0, ib1):
             ig0 = ibags[ib][0]
             ig1 = ibags[ib + 1][0]
+            im0 = ibags[ib][1]
+            im1 = ibags[ib + 1][1]
             ig = dict(igens[ig0:ig1])
+            im = imods[im0:im1] if imods else []
             if first_ibag and GEN_SAMPLE_ID not in ig:
                 global_igens = ig
+                global_imods = im
                 first_ibag = False
                 continue
             first_ibag = False
@@ -263,6 +338,7 @@ def extract_preset_zones(sf, target_bank, target_preset):
 
             eff_ig = dict(global_igens)
             eff_ig.update(ig)
+            eff_imods = global_imods + im
 
             i_kr = eff_ig.get(GEN_KEY_RANGE, 0x7F00)
             i_klo, i_khi = i_kr & 0xFF, (i_kr >> 8) & 0xFF
@@ -301,6 +377,33 @@ def extract_preset_zones(sf, target_bank, target_preset):
             loop_start_off = eff_ig.get(GEN_STARTLOOP_ADDRS_OFFSET, 0) + eff_ig.get(GEN_STARTLOOP_ADDRS_COARSE_OFFSET, 0) * 32768
             loop_end_off = eff_ig.get(GEN_ENDLOOP_ADDRS_OFFSET, 0) + eff_ig.get(GEN_ENDLOOP_ADDRS_COARSE_OFFSET, 0) * 32768
 
+            # SF2 filter & modulation envelope parameters
+            mid_key = (klo + khi) // 2
+            key_fc_off, vel_fc_cents, vel_fc_neg = eval_filter_mods(eff_imods, eff_pmods, mid_key)
+            fc_cents = eff_ig.get(GEN_INITIAL_FILTER_FC, 13500) + eff_pg.get(GEN_INITIAL_FILTER_FC, 0) + key_fc_off
+            fc_cents = max(1500, min(13500, fc_cents))
+            q_cb = max(0, min(120, eff_ig.get(GEN_INITIAL_FILTER_Q, 0) + eff_pg.get(GEN_INITIAL_FILTER_Q, 0)))
+            mod_fc = max(-12000, min(12000, eff_ig.get(GEN_MOD_ENV_TO_FILTER_FC, 0) + eff_pg.get(GEN_MOD_ENV_TO_FILTER_FC, 0)))
+            # When playing a single primary layer from a multi-layer SF2 preset (e.g. Tine EP or
+            # French Horns whose warm body layer sits at 250 Hz beneath a brighter layer), keep a
+            # musical solo-layer brightness floor on non-bass melodic presets.
+            if target_bank != 128 and target_preset not in (32, 33, 34, 35, 36, 37, 38, 39, 116):
+                open_fc = fc_cents + max(0, mod_fc) + (vel_fc_cents if not vel_fc_neg else 0)
+                if open_fc < 8800:  # ~1320 Hz
+                    fc_cents = min(13500, fc_cents + (8800 - open_fc))
+            elif target_bank != 128:
+                open_fc = fc_cents + max(0, mod_fc) + (vel_fc_cents if not vel_fc_neg else 0)
+                if open_fc < 7400:  # ~590 Hz
+                    fc_cents = min(13500, fc_cents + (7400 - open_fc))
+            mod_dec_tc = eff_ig.get(GEN_DECAY_MOD_ENV, -12000) + eff_pg.get(GEN_DECAY_MOD_ENV, 0)
+            mod_sus = max(0, min(1000, eff_ig.get(GEN_SUSTAIN_MOD_ENV, 0) + eff_pg.get(GEN_SUSTAIN_MOD_ENV, 0)))
+            if mod_dec_tc <= -11000:
+                mod_dec_coeff = 0.0
+            else:
+                dec_sec = max(0.005, math.pow(2.0, mod_dec_tc / 1200.0))
+                # Exponential decay coefficient per 60 Hz VBlank frame (~-40 dB over dec_sec)
+                mod_dec_coeff = math.exp(-4.6 / (60.0 * dec_sec))
+
             # SF2 attenuation: 0.1 dB per unit (FluidSynth/SoundFont standard ~0.4 scale -> 10^(-cb/250))
             gain = math.pow(10.0, -atten_cb / 250.0)
             if gain < 0.05:
@@ -322,12 +425,19 @@ def extract_preset_zones(sf, target_bank, target_preset):
                 "endOff": end_off,
                 "loopStartOff": loop_start_off,
                 "loopEndOff": loop_end_off,
+                "filterFcCents": fc_cents,
+                "filterModCents": mod_fc,
+                "filterVelCents": max(-12000, min(12000, vel_fc_cents)),
+                "filterVelNeg": vel_fc_neg,
+                "filterQ_cB": q_cb,
+                "modEnvSustain": mod_sus,
+                "modEnvDecayCoeff": mod_dec_coeff,
             })
 
     # Collapse redundant velocity-filter layers (e.g. GeneralUser Grand Piano has 49 pbags
     # pointing to the same sample/keyRange with different filter cutoffs).
-    # Group by (keyLo, keyHi, sampleId, rootKey, totalTuneCents, looped, offsets) and merge vel ranges,
-    # keeping the loudest gain (corresponding to full velocity / open filter).
+    # Keep filter/gain parameters from the highest-velocity layer (open/bright reference),
+    # while runtime velocity modulator dynamically warms softer notes.
     merged = {}
     for z in raw_zones:
         sig = (
@@ -339,6 +449,14 @@ def extract_preset_zones(sf, target_bank, target_preset):
             merged[sig] = dict(z)
         else:
             m = merged[sig]
+            if z["velHi"] > m["velHi"] or (z["velHi"] == m["velHi"] and z["gain"] > m["gain"]):
+                m["filterFcCents"] = z["filterFcCents"]
+                m["filterModCents"] = z["filterModCents"]
+                m["filterVelCents"] = z["filterVelCents"]
+                m["filterVelNeg"] = z["filterVelNeg"]
+                m["filterQ_cB"] = z["filterQ_cB"]
+                m["modEnvSustain"] = z["modEnvSustain"]
+                m["modEnvDecayCoeff"] = z["modEnvDecayCoeff"]
             m["velLo"] = min(m["velLo"], z["velLo"])
             m["velHi"] = max(m["velHi"], z["velHi"])
             m["gain"] = max(m["gain"], z["gain"])
@@ -524,6 +642,10 @@ def compile_bank(sf_path, mapping_path, out_dir, fmt):
                     flags |= HQ_ZONE_FLAG_LOOP
                 if zone_adpcm:
                     flags |= HQ_ZONE_FLAG_ADPCM
+                if z["filterFcCents"] < 13200 or z["filterQ_cB"] > 0:
+                    flags |= HQ_ZONE_FLAG_FILTER
+                if z["filterVelNeg"]:
+                    flags |= HQ_ZONE_FLAG_FILTER_VEL_NEG
 
                 # For melodic presets: step at C4 (MIDI 60).
                 # For drum presets: step at drumKey (so ratioFromC4=1 plays exact drumKey pitch).
@@ -546,6 +668,12 @@ def compile_bank(sf_path, mapping_path, out_dir, fmt):
                     "loopEnd": l_end,
                     "pitchScaleAtC4": pitch_at_ref,
                     "gain": norm_gain,
+                    "filterFcCents": z["filterFcCents"],
+                    "filterModCents": z["filterModCents"],
+                    "filterVelCents": z["filterVelCents"],
+                    "filterQ_cB": z["filterQ_cB"],
+                    "modEnvSustain": z["modEnvSustain"],
+                    "modEnvDecayCoeff": z["modEnvDecayCoeff"],
                 })
 
             zone_count = len(zones) - zone_start
@@ -571,12 +699,15 @@ def compile_bank(sf_path, mapping_path, out_dir, fmt):
     zone_bytes = bytearray()
     for z in zones:
         zone_bytes.extend(struct.pack(
-            "<BBBBHhBBHIIIIIff",
+            "<BBBBHhBBHIIIIIffhhhHHHf",
             z["keyLo"], z["keyHi"], z["velLo"], z["velHi"],
             z["flags"], z["loopPred"], z["loopStepIdx"], z["rootKey"], 0,
             z["sampleOffset"], z["sampleBytes"], z["lengthFrames"],
             z["loopStart"], z["loopEnd"],
             z["pitchScaleAtC4"], z["gain"],
+            z["filterFcCents"], z["filterModCents"], z["filterVelCents"],
+            z["filterQ_cB"], z["modEnvSustain"], 0,
+            z["modEnvDecayCoeff"],
         ))
 
     # 16-byte align sampleDataOffset

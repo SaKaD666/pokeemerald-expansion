@@ -9,10 +9,12 @@
 struct WaveData;
 
 #define HQ_BANK_MAGIC   0x4B425148u // 'HQBK'
-#define HQ_BANK_VERSION 1u
+#define HQ_BANK_VERSION 2u
 
-#define HQ_ZONE_FLAG_LOOP   (1u << 0)
-#define HQ_ZONE_FLAG_ADPCM  (1u << 1)
+#define HQ_ZONE_FLAG_LOOP           (1u << 0)
+#define HQ_ZONE_FLAG_ADPCM          (1u << 1)
+#define HQ_ZONE_FLAG_FILTER         (1u << 2)
+#define HQ_ZONE_FLAG_FILTER_VEL_NEG (1u << 3)
 
 #define HQ_MAP_FLAG_DRUM    (1u << 0)
 
@@ -52,6 +54,13 @@ struct HqZoneEntry
     u32 loopEnd;
     float pitchScaleAtC4;
     float gain;
+    s16 filterFcCents;
+    s16 filterModCents;
+    s16 filterVelCents;
+    u16 filterQ_cB;
+    u16 modEnvSustain;
+    u16 filterReserved;
+    float modEnvDecayCoeff;
 };
 
 struct HqMapEntry
@@ -67,7 +76,7 @@ struct HqMapEntry
 
 _Static_assert(sizeof(struct HqBankHeader) == 32, "HqBankHeader binary layout mismatch");
 _Static_assert(sizeof(struct HqPresetEntry) == 8, "HqPresetEntry binary layout mismatch");
-_Static_assert(sizeof(struct HqZoneEntry) == 40, "HqZoneEntry binary layout mismatch");
+_Static_assert(sizeof(struct HqZoneEntry) == 56, "HqZoneEntry binary layout mismatch");
 
 void HqBank_Init(void);
 void HqBank_InitFromMemory(const u8 *bankData, u32 bankSize, const struct HqMapEntry *map, u32 mapCount);
