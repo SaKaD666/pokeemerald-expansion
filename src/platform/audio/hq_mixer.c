@@ -35,8 +35,6 @@ struct HqChannelState
     const u8 *sampleBytes;
     u32 decodedIdx;
     u32 curIdx;
-    s16 adpcmPred;
-    s8 adpcmStepIdx;
     s16 ring[4];
     float modEnv;
     float fltZ1;
@@ -56,8 +54,6 @@ static inline void ResetHqChan(struct HqChannelState *hqChan)
     hqChan->sampleBytes = NULL;
     hqChan->decodedIdx = 0;
     hqChan->curIdx = 0;
-    hqChan->adpcmPred = 0;
-    hqChan->adpcmStepIdx = 0;
     hqChan->ring[0] = 0;
     hqChan->ring[1] = 0;
     hqChan->ring[2] = 0;
@@ -101,29 +97,13 @@ static inline s16 FetchNextHqDecodedSample(struct HqChannelState *hqChan)
     const bool32 looped = (zone->flags & HQ_ZONE_FLAG_LOOP) && (zone->loopEnd > zone->loopStart) && (zone->loopEnd <= length);
 
     if (looped && hqChan->decodedIdx >= zone->loopEnd)
-    {
         hqChan->decodedIdx = zone->loopStart;
-        hqChan->adpcmPred = zone->loopPred;
-        hqChan->adpcmStepIdx = (s8)zone->loopStepIdx;
-    }
 
     if (hqChan->decodedIdx >= length)
         return hqChan->ring[3];
 
-    s16 sample;
-    if (zone->flags & HQ_ZONE_FLAG_ADPCM)
-    {
-        u32 idx = hqChan->decodedIdx;
-        u8 byte = hqChan->sampleBytes[idx >> 1];
-        u8 nibble = (idx & 1u) ? (byte >> 4) : (byte & 0x0Fu);
-        sample = HqBank_DecodeImaAdpcmNibble(nibble, &hqChan->adpcmPred, &hqChan->adpcmStepIdx);
-    }
-    else
-    {
-        const s16 *pcm = (const s16 *)hqChan->sampleBytes;
-        sample = pcm[hqChan->decodedIdx];
-    }
-
+    const s16 *pcm = (const s16 *)hqChan->sampleBytes;
+    s16 sample = pcm[hqChan->decodedIdx];
     hqChan->decodedIdx++;
     return sample;
 }
@@ -168,8 +148,6 @@ static void ArmHqChannel(struct MixerSource *chan, struct HqChannelState *hqChan
     hqChan->sampleBytes = sampleBytes;
     hqChan->decodedIdx = 0;
     hqChan->curIdx = 0;
-    hqChan->adpcmPred = 0;
-    hqChan->adpcmStepIdx = 0;
     hqChan->modEnv = 1.0f;
     hqChan->fltZ1 = 0.0f;
     hqChan->fltZ2 = 0.0f;
@@ -620,12 +598,30 @@ static inline void GenerateAudio(struct SoundMixerState *mixer, struct MixerSour
         float y2 = (float)data[WrapSampleIndexForward(idx + 1, wavSize, loopStartIdx, loopLen)];
         float y3 = (float)data[WrapSampleIndexForward(idx + 2, wavSize, loopStartIdx, loopLen)];
 
+        u16 rampLen = hqChan->firstFrame ? ((samplesPerFrame < 64) ? samplesPerFrame : 64) : samplesPerFrame;
+        float curGainL = hqChan->prevGainL;
+        float curGainR = hqChan->prevGainR;
+        float dGainL = (rampLen > 0) ? ((gainL - curGainL) / (float)rampLen) : 0.0f;
+        float dGainR = (rampLen > 0) ? ((gainR - curGainR) / (float)rampLen) : 0.0f;
+        hqChan->firstFrame = FALSE;
+
         for (u16 i = 0; i < samplesPerFrame; i++, outBuffer += 2)
         {
+            if (i < rampLen)
+            {
+                curGainL += dGainL;
+                curGainR += dGainR;
+            }
+            else
+            {
+                curGainL = gainL;
+                curGainR = gainR;
+            }
+
             float sample = Hermite4(finePos, y0, y1, y2, y3);
 
-            outBuffer[1] += sample * gainR;
-            outBuffer[0] += sample * gainL;
+            outBuffer[1] += sample * curGainR;
+            outBuffer[0] += sample * curGainL;
 
             finePos += romSamplesPerOutputSample;
             u32 step = (u32)finePos;
@@ -664,6 +660,8 @@ static inline void GenerateAudio(struct SoundMixerState *mixer, struct MixerSour
             }
         }
 
+        hqChan->prevGainL = gainL;
+        hqChan->prevGainR = gainR;
         hqChan->hasLooped = hasLooped;
         chan->fw = finePos;
         chan->ct = samplesLeftInWav;

@@ -23,23 +23,6 @@ static u32 sSampleDataSize = 0;
 static const struct HqMapEntry *sWaveHash[HQ_WAVE_HASH_SIZE];
 static bool8 sBankReady = FALSE;
 
-static const s8 sImaIndexTable[16] = {
-    -1, -1, -1, -1, 2, 4, 6, 8,
-    -1, -1, -1, -1, 2, 4, 6, 8,
-};
-
-static const u16 sImaStepTable[89] = {
-    7, 8, 9, 10, 11, 12, 13, 14, 16, 17,
-    19, 21, 23, 25, 28, 31, 34, 37, 41, 45,
-    50, 55, 60, 66, 73, 80, 88, 97, 107, 118,
-    130, 143, 157, 173, 190, 209, 230, 253, 279, 307,
-    337, 371, 408, 449, 494, 544, 598, 658, 724, 796,
-    876, 963, 1060, 1166, 1282, 1411, 1552, 1707, 1878, 2066,
-    2272, 2499, 2749, 3024, 3327, 3660, 4026, 4428, 4871, 5358,
-    5894, 6484, 7132, 7845, 8630, 9493, 10442, 11487, 12635, 13899,
-    15289, 16818, 18500, 20350, 22385, 24623, 27086, 29794, 32767,
-};
-
 static inline u32 HashWavePtr(const struct WaveData *wav)
 {
     uintptr_t v = (uintptr_t)wav;
@@ -67,9 +50,9 @@ void HqBank_InitFromMemory(const u8 *bankData, u32 bankSize, const struct HqMapE
         return;
     if (hdr->totalSize > bankSize || hdr->sampleDataOffset > hdr->totalSize)
         return;
-    if (hdr->presetOffset + hdr->numPresets * sizeof(struct HqPresetEntry) > hdr->totalSize)
+    if (hdr->presetOffset > hdr->totalSize || hdr->numPresets > (hdr->totalSize - hdr->presetOffset) / sizeof(struct HqPresetEntry))
         return;
-    if (hdr->zoneOffset + hdr->numZones * sizeof(struct HqZoneEntry) > hdr->totalSize)
+    if (hdr->zoneOffset > hdr->totalSize || hdr->numZones > (hdr->totalSize - hdr->zoneOffset) / sizeof(struct HqZoneEntry))
         return;
 
     sBankHeader = hdr;
@@ -136,7 +119,7 @@ const struct HqZoneEntry *HqBank_SelectZone(u16 presetIndex, u8 key, u8 velocity
         return NULL;
 
     const struct HqPresetEntry *preset = &sPresets[presetIndex];
-    if (preset->zoneCount == 0 || preset->zoneStart + preset->zoneCount > sBankHeader->numZones)
+    if (preset->zoneCount == 0 || preset->zoneStart > sBankHeader->numZones || preset->zoneCount > sBankHeader->numZones - preset->zoneStart)
         return NULL;
 
     const struct HqZoneEntry *zones = &sZones[preset->zoneStart];
@@ -175,39 +158,6 @@ const u8 *HqBank_GetSampleData(const struct HqZoneEntry *zone)
     if (zone->sampleOffset > sSampleDataSize || zone->sampleBytes > sSampleDataSize - zone->sampleOffset)
         return NULL;
     return sSampleData + zone->sampleOffset;
-}
-
-s16 HqBank_DecodeImaAdpcmNibble(u8 nibble, s16 *pred, s8 *stepIdx)
-{
-    s32 step = sImaStepTable[(u8)*stepIdx];
-    s32 diff = step >> 3;
-    if (nibble & 4)
-        diff += step;
-    if (nibble & 2)
-        diff += step >> 1;
-    if (nibble & 1)
-        diff += step >> 2;
-
-    s32 p = (s32)*pred;
-    if (nibble & 8)
-        p -= diff;
-    else
-        p += diff;
-
-    if (p > 32767)
-        p = 32767;
-    else if (p < -32768)
-        p = -32768;
-
-    s32 idx = (s32)*stepIdx + sImaIndexTable[nibble & 0x0F];
-    if (idx < 0)
-        idx = 0;
-    else if (idx > 88)
-        idx = 88;
-
-    *pred = (s16)p;
-    *stepIdx = (s8)idx;
-    return (s16)p;
 }
 
 #endif // defined(PORTABLE) && defined(AUDIO_BACKEND_HQ)

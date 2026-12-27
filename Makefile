@@ -57,7 +57,6 @@ VIDEO_BACKEND ?= CPU
 AUDIO_BACKEND ?= LEGACY
 HQ_SOUNDFONT  ?=
 HQ_MAPPING    ?= sound/hq_mapping.json
-HQ_FORMAT     ?= ADPCM
 TURBO_VK_DIR  ?= $(CURDIR)/.cache/deps/turbo-vulkan
 GLSLC         ?= glslc
 ASAN          ?= 0
@@ -293,9 +292,6 @@ ifeq ($(AUDIO_BACKEND),HQ)
   PORTABLE_PLATFORM_CPPFLAGS += -DAUDIO_BACKEND_HQ
   CPPFLAGS += -DAUDIO_BACKEND_HQ
 ifneq ($(strip $(HQ_SOUNDFONT)),)
-ifeq ($(filter $(HQ_FORMAT),ADPCM PCM16),)
-  $(error Invalid HQ_FORMAT '$(HQ_FORMAT)'. Expected ADPCM or PCM16)
-endif
   HQ_AUDIO_BUILDDIR := build/$(PORTABLE_DIR)/audio
   PORTABLE_CFLAGS += -DHQ_BANK_EMBEDDED
   PORTABLE_PLATFORM_CPPFLAGS += -DHQ_BANK_EMBEDDED
@@ -708,7 +704,7 @@ $(RENDERER_STAMP): FORCE
 AUDIO_STAMP := build/$(PORTABLE_DIR)/.audio_backend.stamp
 $(AUDIO_STAMP): FORCE
 	@mkdir -p $(dir $@)
-	@echo "$(AUDIO_BACKEND):$(HQ_SOUNDFONT):$(HQ_FORMAT)" | cmp -s - $@ || echo "$(AUDIO_BACKEND):$(HQ_SOUNDFONT):$(HQ_FORMAT)" > $@
+	@echo "$(AUDIO_BACKEND):$(HQ_SOUNDFONT)" | cmp -s - $@ || echo "$(AUDIO_BACKEND):$(HQ_SOUNDFONT)" > $@
 
 ifeq ($(PORTABLE)-$(AUDIO_BACKEND),1-HQ)
 $(C_BUILDDIR)/platform/audio/%.o: $(C_SUBDIR)/platform/audio/%.c $(AUDIO_STAMP)
@@ -718,7 +714,7 @@ $(C_BUILDDIR)/platform/audio/%.o: $(C_SUBDIR)/platform/audio/%.c $(AUDIO_STAMP)
 ifneq ($(strip $(HQ_SOUNDFONT)),)
 $(HQ_AUDIO_BUILDDIR)/.hq_bank.gen: $(HQ_SOUNDFONT) $(HQ_MAPPING) tools/sf3tohqbank.py $(AUDIO_STAMP)
 	@mkdir -p $(HQ_AUDIO_BUILDDIR)
-	python3 tools/sf3tohqbank.py --soundfont $(HQ_SOUNDFONT) --mapping $(HQ_MAPPING) --out-dir $(HQ_AUDIO_BUILDDIR) --format $(HQ_FORMAT)
+	python3 tools/sf3tohqbank.py --soundfont $(HQ_SOUNDFONT) --mapping $(HQ_MAPPING) --out-dir $(HQ_AUDIO_BUILDDIR)
 	@touch $@
 
 $(HQ_AUDIO_BUILDDIR)/hq_bank.bin $(HQ_AUDIO_BUILDDIR)/hq_bank_data.s $(HQ_AUDIO_BUILDDIR)/hq_bank_map.c: $(HQ_AUDIO_BUILDDIR)/.hq_bank.gen

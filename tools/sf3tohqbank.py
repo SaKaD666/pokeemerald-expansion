@@ -3,8 +3,8 @@
 sf3tohqbank.py - Build-time SoundFont (.sf2 / .sf3) compiler for pokeemerald-expansion-sdl2pc.
 
 Parses RIFF SF2/SF3, tree-shakes to only presets referenced in hq_mapping.json,
-decodes SF3 Ogg Vorbis streams via ffmpeg if present, encodes samples to PCM16 or
-IMA-ADPCM 4-bit (with exact loop predictor state), and emits:
+decodes SF3 Ogg Vorbis streams via ffmpeg if present, stores samples directly as
+signed 16-bit PCM (PCM16), and emits:
   - hq_bank.bin      : pure-offset little-endian binary bank (zero PIE relocations)
   - hq_bank_data.s   : GAS .incbin wrapper placing hq_bank.bin in .rodata (.balign 16)
   - hq_bank_map.c    : C mapping table binding DirectSoundWaveData_* -> HQ presets
@@ -19,12 +19,11 @@ import subprocess
 import sys
 
 HQ_BANK_MAGIC = 0x4B425148  # 'HQBK'
-HQ_BANK_VERSION = 2
+HQ_BANK_VERSION = 3
 
 HQ_ZONE_FLAG_LOOP = 1 << 0
-HQ_ZONE_FLAG_ADPCM = 1 << 1
-HQ_ZONE_FLAG_FILTER = 1 << 2
-HQ_ZONE_FLAG_FILTER_VEL_NEG = 1 << 3
+HQ_ZONE_FLAG_FILTER = 1 << 1
+HQ_ZONE_FLAG_FILTER_VEL_NEG = 1 << 2
 
 HQ_MAP_FLAG_DRUM = 1 << 0
 
@@ -54,127 +53,6 @@ GEN_OVERRIDING_ROOT_KEY = 58
 
 # SF3 sampleType flag for Ogg Vorbis compressed samples
 SF3_SAMPLE_TYPE_VORBIS = 0x10
-
-# Standard IMA-ADPCM tables (must match src/platform/audio/hq_bank.c bit-for-bit)
-IMA_INDEX_TABLE = [
-    -1, -1, -1, -1, 2, 4, 6, 8,
-    -1, -1, -1, -1, 2, 4, 6, 8,
-]
-
-IMA_STEP_TABLE = [
-    7, 8, 9, 10, 11, 12, 13, 14, 16, 17,
-    19, 21, 23, 25, 28, 31, 34, 37, 41, 45,
-    50, 55, 60, 66, 73, 80, 88, 97, 107, 118,
-    130, 143, 157, 173, 190, 209, 230, 253, 279, 307,
-    337, 371, 408, 449, 494, 544, 598, 658, 724, 796,
-    876, 963, 1060, 1166, 1282, 1411, 1552, 1707, 1878, 2066,
-    2272, 2499, 2749, 3024, 3327, 3660, 4026, 4428, 4871, 5358,
-    5894, 6484, 7132, 7845, 8630, 9493, 10442, 11487, 12635, 13899,
-    15289, 16818, 18500, 20350, 22385, 24623, 27086, 29794, 32767,
-]
-
-
-def encode_ima_adpcm(pcm_samples, loop_start=0):
-    """Encode signed 16-bit PCM list to IMA-ADPCM 4-bit bytes.
-    Returns (encoded_bytes, loop_pred, loop_step_idx)."""
-    pred = 0
-    step_idx = 0
-    loop_pred = 0
-    loop_step_idx = 0
-    out = bytearray((len(pcm_samples) + 1) // 2)
-    step_table = IMA_STEP_TABLE
-    idx_table = IMA_INDEX_TABLE
-
-    for i, sample in enumerate(pcm_samples):
-        if i == loop_start:
-            loop_pred = pred
-            loop_step_idx = step_idx
-
-        step = step_table[step_idx]
-        diff = sample - pred
-        nibble = 0
-        if diff < 0:
-            nibble = 8
-            diff = -diff
-
-        vpdiff = step >> 3
-        if diff >= step:
-            nibble |= 4
-            diff -= step
-            vpdiff += step
-        step >>= 1
-        if diff >= step:
-            nibble |= 2
-            diff -= step
-            vpdiff += step
-        step >>= 1
-        if diff >= step:
-            nibble |= 1
-            vpdiff += step
-
-        if nibble & 8:
-            pred -= vpdiff
-        else:
-            pred += vpdiff
-
-        if pred > 32767:
-            pred = 32767
-        elif pred < -32768:
-            pred = -32768
-
-        step_idx += idx_table[nibble]
-        if step_idx < 0:
-            step_idx = 0
-        elif step_idx > 88:
-            step_idx = 88
-
-        byte_idx = i >> 1
-        if (i & 1) == 0:
-            out[byte_idx] = nibble & 0x0F
-        else:
-            out[byte_idx] |= (nibble & 0x0F) << 4
-
-    return bytes(out), loop_pred, loop_step_idx
-
-
-def ima_adpcm_snr_db(pcm_samples, encoded_bytes):
-    """Compute SNR (dB) of IMA-ADPCM encoded bytes against original PCM16 samples."""
-    pred = 0
-    step_idx = 0
-    sig_pow = 0.0
-    err_pow = 0.0
-    step_table = IMA_STEP_TABLE
-    idx_table = IMA_INDEX_TABLE
-    for i, ref in enumerate(pcm_samples):
-        b = encoded_bytes[i >> 1]
-        nib = (b >> 4) if (i & 1) else (b & 0x0F)
-        step = step_table[step_idx]
-        diff = step >> 3
-        if nib & 4:
-            diff += step
-        if nib & 2:
-            diff += step >> 1
-        if nib & 1:
-            diff += step >> 2
-        if nib & 8:
-            pred -= diff
-        else:
-            pred += diff
-        if pred > 32767:
-            pred = 32767
-        elif pred < -32768:
-            pred = -32768
-        step_idx += idx_table[nib]
-        if step_idx < 0:
-            step_idx = 0
-        elif step_idx > 88:
-            step_idx = 88
-        sig_pow += float(ref) * float(ref)
-        e = float(pred - ref)
-        err_pow += e * e
-    if sig_pow <= 0.0 or err_pow <= 0.0:
-        return 99.0
-    return 10.0 * math.log10(sig_pow / err_pow)
 
 
 def decode_vorbis_bytes_ffmpeg(ogg_bytes):
@@ -881,7 +759,7 @@ def measure_gba_wave_rms(bin_path, wave_sym, is_drum, force_decay_metric):
     return 0.40 * rms_early + 0.60 * rms_loop
 
 
-def compile_bank(sf_path, mapping_path, out_dir, fmt):
+def compile_bank(sf_path, mapping_path, out_dir):
     os.makedirs(out_dir, exist_ok=True)
     sf = parse_soundfont(sf_path)
 
@@ -889,7 +767,6 @@ def compile_bank(sf_path, mapping_path, out_dir, fmt):
         mapping = json.load(f)
 
     entries = mapping.get("instruments", [])
-    use_adpcm = (fmt.upper() == "ADPCM")
     repo_root = os.path.dirname(os.path.dirname(os.path.abspath(mapping_path)))
     gba_wave_bins = load_gba_wave_index(repo_root)
 
@@ -899,7 +776,7 @@ def compile_bank(sf_path, mapping_path, out_dir, fmt):
     preset_is_decaying = {}
     presets = []       # list of (zoneStart, zoneCount)
     zones = []         # list of packed zone dicts
-    sample_cache = {}  # (sampleId, startOff, endOff, loopStart, loopEnd, looped) -> (offset, bytes, len, lStart, lEnd, lPred, lStep, rate, adpcm, pcm)
+    sample_cache = {}  # (sampleId, startOff, endOff, loopStart, loopEnd, looped) -> (offset, bytes, len, lStart, lEnd, rate, pcm)
     sample_blob = bytearray()
     raw_map_rows = []
     skipped = []
@@ -958,26 +835,12 @@ def compile_bank(sf_path, mapping_path, out_dir, fmt):
                     while len(sample_blob) & 3:
                         sample_blob.append(0)
                     s_off = len(sample_blob)
-                    # Keep short waveforms (<= 512 frames) or zones with IMA-ADPCM SNR < 26 dB
-                    # (e.g. all 7 Hoenn Trumpet zones, cymbals, distortion guitar) in lossless PCM16
-                    # to avoid ADPCM slope-overload fuzz while keeping 4:1 compression on warm/long samples.
-                    zone_adpcm = use_adpcm and (len(pcm) > 512)
-                    if zone_adpcm:
-                        enc, l_pred, l_step = encode_ima_adpcm(pcm, l_start if l_end > l_start else 0)
-                        if ima_adpcm_snr_db(pcm, enc) < 26.0:
-                            zone_adpcm = False
-                    if zone_adpcm:
-                        sample_blob.extend(enc)
-                        s_bytes = len(enc)
-                    else:
-                        enc = struct.pack(f"<{len(pcm)}h", *pcm)
-                        sample_blob.extend(enc)
-                        s_bytes = len(enc)
-                        l_pred = 0
-                        l_step = 0
-                    sample_cache[cache_key] = (s_off, s_bytes, len(pcm), l_start, l_end, l_pred, l_step, srate, zone_adpcm, pcm)
+                    enc = struct.pack(f"<{len(pcm)}h", *pcm)
+                    sample_blob.extend(enc)
+                    s_bytes = len(enc)
+                    sample_cache[cache_key] = (s_off, s_bytes, len(pcm), l_start, l_end, srate, pcm)
 
-                s_off, s_bytes, length_frames, l_start, l_end, l_pred, l_step, srate, zone_adpcm, pcm = sample_cache[cache_key]
+                s_off, s_bytes, length_frames, l_start, l_end, srate, pcm = sample_cache[cache_key]
                 norm_gain, z_decay = compute_postfilter_zone_gain(pcm, l_start, l_end, srate, z, is_drum, drum_key)
                 if z_decay:
                     decay_votes += 1
@@ -985,8 +848,6 @@ def compile_bank(sf_path, mapping_path, out_dir, fmt):
                 flags = 0
                 if l_end > l_start:
                     flags |= HQ_ZONE_FLAG_LOOP
-                if zone_adpcm:
-                    flags |= HQ_ZONE_FLAG_ADPCM
                 if z["filterFcCents"] < 13200 or z["filterQ_cB"] > 0 or z["filterVelCents"] != 0:
                     flags |= HQ_ZONE_FLAG_FILTER
                 if z["filterVelNeg"]:
@@ -1003,8 +864,6 @@ def compile_bank(sf_path, mapping_path, out_dir, fmt):
                     "velLo": z["velLo"],
                     "velHi": z["velHi"],
                     "flags": flags,
-                    "loopPred": l_pred,
-                    "loopStepIdx": l_step,
                     "rootKey": z["rootKey"],
                     "sampleOffset": s_off,
                     "sampleBytes": s_bytes,
@@ -1071,9 +930,9 @@ def compile_bank(sf_path, mapping_path, out_dir, fmt):
     zone_bytes = bytearray()
     for z in zones:
         zone_bytes.extend(struct.pack(
-            "<BBBBHhBBHIIIIIffhhhHHHf",
+            "<BBBBHBBIIIIIffhhhHHHf",
             z["keyLo"], z["keyHi"], z["velLo"], z["velHi"],
-            z["flags"], z["loopPred"], z["loopStepIdx"], z["rootKey"], 0,
+            z["flags"], z["rootKey"], 0,
             z["sampleOffset"], z["sampleBytes"], z["lengthFrames"],
             z["loopStart"], z["loopEnd"],
             z["pitchScaleAtC4"], z["gain"],
@@ -1141,7 +1000,7 @@ def compile_bank(sf_path, mapping_path, out_dir, fmt):
         f.write("#endif // defined(PORTABLE) && defined(AUDIO_BACKEND_HQ)\n")
 
     print(
-        f"[sf3tohqbank] {os.path.basename(sf_path)} ({fmt.upper()}): "
+        f"[sf3tohqbank] {os.path.basename(sf_path)} (PCM16): "
         f"{len(c_map_rows)} waves -> {len(presets)} presets, {len(zones)} zones, "
         f"{len(sample_cache)} unique samples, {total_size / (1024 * 1024):.2f} MiB "
         f"({total_size} bytes)"
@@ -1153,13 +1012,12 @@ def compile_bank(sf_path, mapping_path, out_dir, fmt):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Compile SF2/SF3 SoundFont to .hqbank")
+    parser = argparse.ArgumentParser(description="Compile SF2/SF3 SoundFont to PCM16 .hqbank")
     parser.add_argument("--soundfont", required=True, help="Input .sf2 or .sf3 path")
     parser.add_argument("--mapping", required=True, help="Input hq_mapping.json path")
     parser.add_argument("--out-dir", required=True, help="Output directory for generated files")
-    parser.add_argument("--format", choices=["ADPCM", "PCM16"], default="ADPCM", help="Sample encoding")
     args = parser.parse_args()
-    compile_bank(args.soundfont, args.mapping, args.out_dir, args.format)
+    compile_bank(args.soundfont, args.mapping, args.out_dir)
 
 
 if __name__ == "__main__":
