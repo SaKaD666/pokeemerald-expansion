@@ -7,6 +7,9 @@ TARGET="linux64"
 RENDERER="fast"
 RENDERER_EXPLICIT=0
 VIDEO_BACKEND="CPU"
+AUDIO_BACKEND="${AUDIO_BACKEND:-LEGACY}"
+HQ_SOUNDFONT="${HQ_SOUNDFONT:-}"
+AUDIO_FLAG_EXPLICIT=0
 TURBO_VK_DIR="$PWD/.cache/deps/turbo-vulkan"
 TURBO_VK_URL="https://github.com/kkozhelin/turbo-switch-vulkan/releases/download/v2.0/turbo-switch-vulkan-v2.0-standard.zip"
 O_LEVEL=""
@@ -33,6 +36,12 @@ Backend vidéo (cibles portables uniquement) :
   -cpu,    --cpu          VIDEO_BACKEND=CPU (défaut)
   -vulkan, --vulkan       VIDEO_BACKEND=VULKAN
 
+Backend audio (cibles portables uniquement) :
+  -hq,     --hq           AUDIO_BACKEND=HQ (auto-détecte GeneralUser-GS.sf2)
+  -sf2 <path>, --sf2 <path>
+                          Définit HQ_SOUNDFONT=<path> et active AUDIO_BACKEND=HQ
+                          (accepte aussi -sf2=<path>)
+
 Renderer (backend CPU uniquement) :
   -fast, --fast           RENDERER_FAST_DRAW (défaut)
   -easy, --easy           RENDERER_EASY_DRAW
@@ -50,6 +59,10 @@ Contrôle :
   -j N, -jN               Nombre de jobs parallèles (défaut: $(nproc))
   --dry-run               Affiche les actions et la commande make sans exécuter
   -h, --help              Affiche cette aide
+
+Exemple :
+  ./build.sh -linux64 -vulkan -hq
+  ./build.sh -linux64 -vulkan -sf2 GeneralUser-GS.sf2
 EOF
 }
 
@@ -97,6 +110,29 @@ prompt_interactive() {
                 *) die_usage "Renderer invalide : $ans_renderer" ;;
             esac
         fi
+
+        echo "2c) Backend audio :"
+        echo "   [1] LEGACY (GBA 8-bit natif, défaut)"
+        echo "   [2] HQ (PCM16 + Freeverb)"
+        read -r -p "Choix [1] : " ans_audio
+        case "${ans_audio:-1}" in
+            1) AUDIO_BACKEND="LEGACY"; HQ_SOUNDFONT="" ;;
+            2)
+                AUDIO_BACKEND="HQ"
+                if [[ -z "$HQ_SOUNDFONT" && -f "GeneralUser-GS.sf2" ]]; then
+                    read -r -p "SoundFont .sf2/.sf3 [GeneralUser-GS.sf2] : " ans_sf2
+                    HQ_SOUNDFONT="${ans_sf2:-GeneralUser-GS.sf2}"
+                else
+                    read -r -p "SoundFont .sf2/.sf3 (vide = fallback 8-bit) : " ans_sf2
+                    HQ_SOUNDFONT="${ans_sf2:-}"
+                fi
+                if [[ -n "$HQ_SOUNDFONT" && ! -f "$HQ_SOUNDFONT" ]]; then
+                    echo "Erreur : SoundFont introuvable : $HQ_SOUNDFONT" >&2
+                    exit 1
+                fi
+                ;;
+            *) die_usage "Backend audio invalide : $ans_audio" ;;
+        esac
     fi
 
     echo "3) Profil :"
@@ -139,6 +175,20 @@ parse_cli() {
             -easy|--easy)       RENDERER="easy"; RENDERER_EXPLICIT=1 ;;
             -cpu|--cpu)         VIDEO_BACKEND="CPU" ;;
             -vulkan|--vulkan)   VIDEO_BACKEND="VULKAN" ;;
+            -hq|--hq)           AUDIO_BACKEND="HQ"; AUDIO_FLAG_EXPLICIT=1 ;;
+            -sf2|--sf2)
+                shift
+                [[ $# -gt 0 ]] || die_usage "Option -sf2 requiert un chemin de SoundFont."
+                HQ_SOUNDFONT="$1"
+                AUDIO_BACKEND="HQ"
+                AUDIO_FLAG_EXPLICIT=1
+                ;;
+            -sf2=*|--sf2=*)
+                HQ_SOUNDFONT="${1#*=}"
+                [[ -n "$HQ_SOUNDFONT" ]] || die_usage "Option -sf2 requiert un chemin de SoundFont."
+                AUDIO_BACKEND="HQ"
+                AUDIO_FLAG_EXPLICIT=1
+                ;;
             -O0|-O1|-O2|-O3|-Og)
                 O_LEVEL="${1#-O}"
                 ;;
@@ -200,6 +250,24 @@ fi
 
 if [[ "$VIDEO_BACKEND" == "VULKAN" && "$RENDERER_EXPLICIT" -eq 1 ]]; then
     echo "Note : -fast/-easy est ignoré avec -vulkan."
+fi
+
+# Gestion du backend audio HQ / SoundFont
+if [[ "$TARGET" == "gba" ]]; then
+    if [[ "$AUDIO_FLAG_EXPLICIT" -eq 1 ]]; then
+        echo "Avertissement : -hq/-sf2 est ignoré sur la cible gba (build ROM natif inchangé)." >&2
+    fi
+elif [[ "$AUDIO_BACKEND" == "HQ" ]]; then
+    if [[ -z "$HQ_SOUNDFONT" ]]; then
+        if [[ -f "GeneralUser-GS.sf2" ]]; then
+            HQ_SOUNDFONT="GeneralUser-GS.sf2"
+        else
+            echo "Avertissement : GeneralUser-GS.sf2 introuvable à la racine ; le build HQ sera compilé sans banque embarquée (fallback 8-bit)." >&2
+        fi
+    elif [[ ! -f "$HQ_SOUNDFONT" ]]; then
+        echo "Erreur : SoundFont introuvable : $HQ_SOUNDFONT" >&2
+        exit 1
+    fi
 fi
 
 if [[ -z "$O_LEVEL" ]]; then
@@ -301,7 +369,11 @@ case "$TARGET" in
         if [[ "$VIDEO_BACKEND" == "CPU" ]]; then
             make_cmd+=("TILE_RENDERER=$TILE_RENDERER")
         fi
-        make_cmd+=("VIDEO_BACKEND=$VIDEO_BACKEND" "O_LEVEL=$O_LEVEL" "LTO=$LTO" "ASAN=$ASAN")
+        make_cmd+=("VIDEO_BACKEND=$VIDEO_BACKEND" "AUDIO_BACKEND=$AUDIO_BACKEND")
+        if [[ -n "$HQ_SOUNDFONT" ]]; then
+            make_cmd+=("HQ_SOUNDFONT=$HQ_SOUNDFONT")
+        fi
+        make_cmd+=("O_LEVEL=$O_LEVEL" "LTO=$LTO" "ASAN=$ASAN")
         if [[ "$DEBUG" -eq 1 ]]; then
             make_cmd+=("DEBUG=1")
         fi
@@ -312,7 +384,11 @@ case "$TARGET" in
         if [[ "$VIDEO_BACKEND" == "CPU" ]]; then
             make_cmd+=("TILE_RENDERER=$TILE_RENDERER")
         fi
-        make_cmd+=("VIDEO_BACKEND=$VIDEO_BACKEND" "O_LEVEL=$O_LEVEL" "LTO=$LTO" "ASAN=$ASAN")
+        make_cmd+=("VIDEO_BACKEND=$VIDEO_BACKEND" "AUDIO_BACKEND=$AUDIO_BACKEND")
+        if [[ -n "$HQ_SOUNDFONT" ]]; then
+            make_cmd+=("HQ_SOUNDFONT=$HQ_SOUNDFONT")
+        fi
+        make_cmd+=("O_LEVEL=$O_LEVEL" "LTO=$LTO" "ASAN=$ASAN")
         if [[ "$DEBUG" -eq 1 ]]; then
             make_cmd+=("DEBUG=1")
         fi
@@ -339,7 +415,11 @@ case "$TARGET" in
         if [[ "$VIDEO_BACKEND" == "CPU" ]]; then
             make_cmd+=("TILE_RENDERER=$TILE_RENDERER")
         fi
-        make_cmd+=("VIDEO_BACKEND=$VIDEO_BACKEND" "O_LEVEL=$O_LEVEL" "LTO=$LTO")
+        make_cmd+=("VIDEO_BACKEND=$VIDEO_BACKEND" "AUDIO_BACKEND=$AUDIO_BACKEND")
+        if [[ -n "$HQ_SOUNDFONT" ]]; then
+            make_cmd+=("HQ_SOUNDFONT=$HQ_SOUNDFONT")
+        fi
+        make_cmd+=("O_LEVEL=$O_LEVEL" "LTO=$LTO")
         if [[ "$VIDEO_BACKEND" == "VULKAN" ]]; then
             make_cmd+=("TURBO_VK_DIR=$TURBO_VK_DIR")
         fi
@@ -412,7 +492,16 @@ if [[ "$TARGET" != "gba" ]]; then
     fi
 fi
 
-# Affichage exact de la commande
+# Affichage du résumé audio et de la commande exacte
+if [[ "$TARGET" != "gba" ]]; then
+    if [[ "$AUDIO_BACKEND" == "HQ" && -n "$HQ_SOUNDFONT" ]]; then
+        echo "Audio: HQ ($HQ_SOUNDFONT)"
+    elif [[ "$AUDIO_BACKEND" == "HQ" ]]; then
+        echo "Audio: HQ (sans banque embarquée, fallback 8-bit)"
+    else
+        echo "Audio: $AUDIO_BACKEND"
+    fi
+fi
 printf '+'
 for arg in "${make_cmd[@]}"; do
     printf ' %s' "$arg"
