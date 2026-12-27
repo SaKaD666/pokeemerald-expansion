@@ -465,15 +465,26 @@ def extract_preset_zones(sf, target_bank, target_preset):
             fc_cents = max(1500, min(13500, fc_cents))
             q_cb = max(0, min(120, eff_ig.get(GEN_INITIAL_FILTER_Q, 0) + eff_pg.get(GEN_INITIAL_FILTER_Q, 0)))
             mod_fc = max(-12000, min(12000, eff_ig.get(GEN_MOD_ENV_TO_FILTER_FC, 0) + eff_pg.get(GEN_MOD_ENV_TO_FILTER_FC, 0)))
+            # Anchor velocity-to-filter shading at fortissimo (vel=127) and scale to 0.45x (max -1800c):
+            # M4A (ChnVolSetAsm) already scales channel amplitude linearly by velocity/128, so full SF2
+            # filter attenuation (-3800..-5800c) would otherwise double-attenuate medium-velocity notes.
+            if not vel_fc_neg:
+                fc_cents = min(13500, fc_cents + max(0, vel_fc_cents))
+                vel_fc_cents = -int(round(abs(vel_fc_cents) * 0.45))
+                vel_fc_neg = True
+            else:
+                vel_fc_cents = int(round(vel_fc_cents * 0.45))
+            vel_fc_cents = max(-1800, min(1800, vel_fc_cents))
+
             # When playing a single primary layer from a multi-layer SF2 preset (e.g. Tine EP or
             # French Horns whose warm body layer sits at 250 Hz beneath a brighter layer), keep a
             # musical solo-layer brightness floor on non-bass melodic presets.
             if target_bank != 128 and target_preset not in (32, 33, 34, 35, 36, 37, 38, 39, 116):
-                open_fc = fc_cents + max(0, mod_fc) + (vel_fc_cents if not vel_fc_neg else 0)
+                open_fc = fc_cents + max(0, mod_fc)
                 if open_fc < 8800:  # ~1320 Hz
                     fc_cents = min(13500, fc_cents + (8800 - open_fc))
             elif target_bank != 128:
-                open_fc = fc_cents + max(0, mod_fc) + (vel_fc_cents if not vel_fc_neg else 0)
+                open_fc = fc_cents + max(0, mod_fc)
                 if open_fc < 7400:  # ~590 Hz
                     fc_cents = min(13500, fc_cents + (7400 - open_fc))
             mod_dec_tc = eff_ig.get(GEN_DECAY_MOD_ENV, -12000) + eff_pg.get(GEN_DECAY_MOD_ENV, 0)
@@ -508,7 +519,7 @@ def extract_preset_zones(sf, target_bank, target_preset):
                 "loopEndOff": loop_end_off,
                 "filterFcCents": fc_cents,
                 "filterModCents": mod_fc,
-                "filterVelCents": max(-12000, min(12000, vel_fc_cents)),
+                "filterVelCents": vel_fc_cents,
                 "filterVelNeg": vel_fc_neg,
                 "filterQ_cB": q_cb,
                 "modEnvSustain": mod_sus,
@@ -619,40 +630,255 @@ def load_zone_pcm(sf, zone):
                 zc -= 1
             if zc > 8:
                 pcm = pcm[zc:]
+                length = len(pcm)
                 if looped:
                     rel_loop_start -= zc
                     rel_loop_end -= zc
 
+        # Also advance past overly sluggish >200 ms recorded fade-ins on sustained looped samples
+        # (e.g. French Horn-A#2 600 ms swell where first-80ms RMS < 42% of loop RMS), because GBA
+        # M4A controls swells via envelope attack/VOL and expects immediate sample body on short notes.
+        if looped and rel_loop_start > int(0.20 * sample_rate) and rel_loop_end > rel_loop_start:
+            n80 = min(length, max(32, int(0.08 * sample_rate)))
+            st_l = max(1, (rel_loop_end - rel_loop_start) // 512)
+            loop_rng = range(rel_loop_start, rel_loop_end, st_l)
+            r_loop = math.sqrt(sum(float(pcm[i]) * float(pcm[i]) for i in loop_rng) / max(1, len(loop_rng)))
+            r_80 = math.sqrt(sum(float(pcm[i]) * float(pcm[i]) for i in range(0, n80, 2)) / max(1, len(range(0, n80, 2))))
+            if r_loop > 300.0 and r_80 < 0.42 * r_loop:
+                step_hop = max(64, int(0.02 * sample_rate))
+                win_len = max(64, int(0.06 * sample_rate))
+                max_adv = min(rel_loop_start - int(0.08 * sample_rate), int(0.24 * sample_rate))
+                adv = 0
+                cand = step_hop
+                while cand + win_len < max_adv:
+                    w_rng = range(cand, cand + win_len, 2)
+                    r_w = math.sqrt(sum(float(pcm[i]) * float(pcm[i]) for i in w_rng) / max(1, len(w_rng)))
+                    adv = cand
+                    if r_w >= 0.50 * r_loop:
+                        break
+                    cand += step_hop
+                if adv > 16:
+                    zc = adv
+                    while zc > 0 and zc > adv - 256:
+                        if (pcm[zc - 1] <= 0 <= pcm[zc]) or (pcm[zc - 1] >= 0 >= pcm[zc]):
+                            break
+                        zc -= 1
+                    if zc > 16:
+                        pcm = pcm[zc:]
+                        rel_loop_start -= zc
+                        rel_loop_end -= zc
+
     return pcm, rel_loop_start, rel_loop_end, sample_rate
 
 
-def compute_normalized_zone_gain(pcm, target_rms=0.25):
-    """Compute linear zone gain so active audio body sits near target_rms without clipping.
-    Replaces SF2 multi-layer initialAttenuation which otherwise drops solo layers by -15..-28 dB."""
-    if not pcm:
-        return 1.0
-    peak = max(abs(x) for x in pcm)
-    if peak < 16:
-        return 1.0
-    # Measure RMS over samples above 5% of peak (ignores trailing decay silence on long drums/pianos)
-    thresh = max(16, int(peak * 0.05))
-    sq_sum = 0.0
-    cnt = 0
-    for x in pcm:
-        ax = abs(x)
-        if ax >= thresh:
-            sq_sum += float(x) * float(x)
+HQ_REF_RMS = 0.30
+
+
+def is_naturally_decaying_pcm(pcm, l_start, l_end, srate):
+    """Detect looped samples that already have natural acoustic decay baked into PCM
+    (e.g. Grand Piano 3.7x, Glockenspiel 3.2x, Tubular Bells 10.2x, Harp 15.1x, Guitar 2.8x)."""
+    if not pcm or l_end <= l_start:
+        return True
+    e_end = min(len(pcm), max(64, int(0.18 * srate)))
+    st_e = max(1, e_end // 256)
+    e_rng = range(0, e_end, st_e)
+    r_e = math.sqrt(sum(float(pcm[i]) * float(pcm[i]) for i in e_rng) / max(1, len(e_rng)))
+    st_l = max(1, (l_end - l_start) // 256)
+    l_rng = range(l_start, l_end, st_l)
+    r_l = math.sqrt(sum(float(pcm[i]) * float(pcm[i]) for i in l_rng) / max(1, len(l_rng)))
+    return (r_l <= 1.0) or (r_e > 1.80 * r_l)
+
+
+def compute_postfilter_zone_gain(pcm, l_start, l_end, srate, z, is_drum, drum_key, target_rms=HQ_REF_RMS):
+    """Stage 1 calibration: simulate exact 48 kHz post-biquad-filter output for this specific zone
+    so every zone 0..127 across a preset has uniform post-filter loudness (eliminating register
+    drops like Trumpet-B5 -8 dB or Fast Strings C5 -6.5 dB and compensating LPF energy loss)."""
+    lframes = len(pcm)
+    if lframes == 0:
+        return 1.0, True
+    looped = (l_end > l_start)
+    decaying = (not looped) or is_naturally_decaying_pcm(pcm, l_start, l_end, srate)
+
+    sr_sim = 48000.0
+    if is_drum:
+        play_rate = float(srate) * math.pow(2.0, (drum_key - z["rootKey"] + z["totalTuneCents"] / 100.0) / 12.0)
+    else:
+        rk = z["rootKey"]
+        center_k = (z["keyLo"] + min(88, z["keyHi"])) // 2
+        mid_k = max(z["keyLo"], min(z["keyHi"], max(rk - 5, min(rk + 3, center_k))))
+        play_rate = float(srate) * math.pow(2.0, (mid_k - rk + z["totalTuneCents"] / 100.0) / 12.0)
+    step = max(0.02, play_rate / sr_sim)
+
+    use_flt = (z["filterFcCents"] < 13200 or z["filterQ_cB"] > 0 or z["filterVelCents"] != 0)
+    fc = float(z["filterFcCents"])
+    modfc = float(z["filterModCents"])
+    velfc = float(z["filterVelCents"])
+    vel_neg = bool(z["filterVelNeg"])
+    qcb = float(z["filterQ_cB"])
+    sus = 1.0 - (float(z["modEnvSustain"]) / 1000.0)
+    mdec = float(z["modEnvDecayCoeff"])
+    vel_norm = 112.0 / 127.0
+    vel_fac = (1.0 - vel_norm) if vel_neg else vel_norm
+
+    def sim_window(start_pos, n_out, init_mod_env, decay_mod):
+        if n_out <= 0:
+            return 0.0
+        pos = float(start_pos)
+        mod_env = init_mod_env
+        z1 = 0.0
+        z2 = 0.0
+        sq = 0.0
+        cnt = 0
+        loop_len = l_end - l_start
+        blk_sz = 800  # 60 Hz @ 48 kHz (bit-for-bit identical to GenerateHqAudio)
+        for blk in range(0, n_out, blk_sz):
+            end = min(n_out, blk + blk_sz)
+            if use_flt:
+                eff_c = fc + mod_env * modfc + vel_fac * velfc
+                if eff_c < 1500.0:
+                    eff_c = 1500.0
+                elif eff_c > 13500.0:
+                    eff_c = 13500.0
+                fc_hz = min(0.45 * sr_sim, 8.176 * math.pow(2.0, eff_c / 1200.0))
+                w0 = 6.283185307 * fc_hz / sr_sim
+                cw = math.cos(w0)
+                sw = math.sin(w0)
+                qlin = 0.70710678 * math.pow(10.0, qcb / 200.0)
+                alpha = sw / (2.0 * qlin)
+                inva0 = 1.0 / (1.0 + alpha)
+                b0 = (1.0 - cw) * 0.5 * inva0
+                b1 = (1.0 - cw) * inva0
+                b2 = b0
+                a1 = (-2.0 * cw) * inva0
+                a2 = (1.0 - alpha) * inva0
+                for _ in range(blk, end):
+                    idx = int(pos)
+                    if looped and idx >= l_end:
+                        idx = l_start + ((idx - l_start) % loop_len)
+                    elif idx >= lframes:
+                        break
+                    x = pcm[idx] / 32768.0
+                    y = b0 * x + z1
+                    z1 = b1 * x - a1 * y + z2
+                    z2 = b2 * x - a2 * y
+                    sq += y * y
+                    cnt += 1
+                    pos += step
+                if decay_mod:
+                    mod_env = sus + (mod_env - sus) * mdec
+            else:
+                for _ in range(blk, end):
+                    idx = int(pos)
+                    if looped and idx >= l_end:
+                        idx = l_start + ((idx - l_start) % loop_len)
+                    elif idx >= lframes:
+                        break
+                    x = pcm[idx] / 32768.0
+                    sq += x * x
+                    cnt += 1
+                    pos += step
+        return math.sqrt(sq / max(1, cnt)) if cnt > 0 else 0.0
+
+    if not looped:
+        n_early = min(int(0.15 * sr_sim), max(32, int(lframes / step)))
+        post_rms = sim_window(0.0, n_early, 1.0, True)
+    elif decaying:
+        n_early = int(0.20 * sr_sim)
+        post_rms = sim_window(0.0, n_early, 1.0, True)
+    else:
+        rms_early = sim_window(0.0, int(0.20 * sr_sim), 1.0, True)
+        # Evaluate sustain loop at realistic held-note filter state (t ~= 350 ms = 21 VBlank frames),
+        # not t -> infinity, so 2-second brass modEnv decays don't over-boost attack transients.
+        mod_at_hold = sus + (1.0 - sus) * math.pow(mdec, 21.0)
+        rms_loop = sim_window(float(l_start), int(0.12 * sr_sim), mod_at_hold, False)
+        post_rms = (0.45 * rms_early + 0.55 * rms_loop) if rms_loop > 1e-5 else rms_early
+
+    if post_rms < 1e-4:
+        return 1.0, decaying
+    gain = target_rms / post_rms
+    return max(0.20, min(3.60, gain)), decaying
+
+
+def load_gba_wave_index(repo_root):
+    """Parse sound/direct_sound_data.inc to map DirectSoundWaveData_* -> .bin path."""
+    inc_path = os.path.join(repo_root, "sound", "direct_sound_data.inc")
+    sym_to_bin = {}
+    if not os.path.isfile(inc_path):
+        return sym_to_bin
+    cur_sym = None
+    with open(inc_path, "r", encoding="utf-8", errors="ignore") as f:
+        for line in f:
+            s = line.strip()
+            if s.startswith("DirectSoundWaveData_") and ":" in s:
+                cur_sym = s.split(":", 1)[0].strip()
+            elif cur_sym and ".incbin" in s and '"' in s:
+                parts = s.split('"')
+                if len(parts) >= 2:
+                    sym_to_bin[cur_sym] = os.path.join(repo_root, parts[1])
+                    cur_sym = None
+    return sym_to_bin
+
+
+def measure_gba_wave_rms(bin_path, wave_sym, is_drum, force_decay_metric):
+    """Stage 2 calibration: measure exact acoustic RMS of the original GBA .bin wave
+    using the same window metric so every mapped HQ instrument locks to GBA Emerald mix parity."""
+    if not bin_path or not os.path.isfile(bin_path):
+        return HQ_REF_RMS
+    with open(bin_path, "rb") as f:
+        raw = f.read()
+    if len(raw) <= 16:
+        return HQ_REF_RMS
+    _typ, stat, freq, lstart, size = struct.unpack_from("<HHIII", raw, 0)
+    size = min(size, len(raw) - 16)
+    if size <= 0:
+        return HQ_REF_RMS
+    samples = struct.unpack_from(f"<{size}b", raw, 16)
+    looped = ((stat & 0xC000) != 0) and (size > lstart) and (not is_drum)
+
+    # Determine natural playback rate of this GBA wave at its intended register
+    sr_c4 = float(freq) / 1024.0
+    play_key = 60
+    if not is_drum:
+        tail = wave_sym.rsplit("_", 1)[-1]
+        if tail.isdigit():
+            play_key = int(tail)
+        elif wave_sym.endswith("_low"):
+            play_key = 52
+        elif wave_sym.endswith("_high"):
+            play_key = 76
+    sr_play = sr_c4 if is_drum else (sr_c4 * math.pow(2.0, (play_key - 60.0) / 12.0))
+    sr_play = max(1000.0, sr_play)
+
+    sr_sim = 24000.0
+    step = sr_play / sr_sim
+
+    def gba_window_rms(start_pos, n_out):
+        if n_out <= 0:
+            return 0.0
+        pos = float(start_pos)
+        sq = 0.0
+        cnt = 0
+        loop_len = size - lstart
+        for _ in range(n_out):
+            idx = int(pos)
+            if looped and idx >= size:
+                idx = lstart + ((idx - lstart) % loop_len)
+            elif idx >= size:
+                break
+            x = samples[idx] / 128.0
+            sq += x * x
             cnt += 1
-    if cnt == 0:
-        return 1.0
-    rms = math.sqrt(sq_sum / cnt) / 32768.0
-    peak_norm = peak / 32768.0
-    gain = target_rms / max(rms, 1e-4)
-    # Clamp gain so peaks stay safely below 0.92 and never over-amplify quiet noise
-    max_safe = 0.92 / max(peak_norm, 1e-4)
-    gain = min(gain, max_safe, 2.8)
-    gain = max(gain, 0.35)
-    return gain
+            pos += step
+        return math.sqrt(sq / max(1, cnt)) if cnt > 0 else HQ_REF_RMS
+
+    if not looped:
+        n_early = min(int(0.15 * sr_sim), max(16, int(size / step)))
+        return gba_window_rms(0.0, n_early)
+    if force_decay_metric:
+        return gba_window_rms(0.0, int(0.20 * sr_sim))
+    rms_early = gba_window_rms(0.0, int(0.20 * sr_sim))
+    rms_loop = gba_window_rms(float(lstart), int(0.12 * sr_sim))
+    return 0.40 * rms_early + 0.60 * rms_loop
 
 
 def compile_bank(sf_path, mapping_path, out_dir, fmt):
@@ -664,15 +890,18 @@ def compile_bank(sf_path, mapping_path, out_dir, fmt):
 
     entries = mapping.get("instruments", [])
     use_adpcm = (fmt.upper() == "ADPCM")
+    repo_root = os.path.dirname(os.path.dirname(os.path.abspath(mapping_path)))
+    gba_wave_bins = load_gba_wave_index(repo_root)
 
     # Deduplicate presets by (bank, preset, filterDrumKey)
     # For drums, we only include zones matching drumKey (massive tree-shaking!).
     preset_key_to_idx = {}
+    preset_is_decaying = {}
     presets = []       # list of (zoneStart, zoneCount)
     zones = []         # list of packed zone dicts
-    sample_cache = {}  # (sampleId, startOff, endOff, loopStart, loopEnd, looped) -> (offset, bytes, len, lStart, lEnd, lPred, lStep, rate)
+    sample_cache = {}  # (sampleId, startOff, endOff, loopStart, loopEnd, looped) -> (offset, bytes, len, lStart, lEnd, lPred, lStep, rate, adpcm, pcm)
     sample_blob = bytearray()
-    c_map_rows = []
+    raw_map_rows = []
     skipped = []
 
     for item in entries:
@@ -711,8 +940,11 @@ def compile_bank(sf_path, mapping_path, out_dir, fmt):
                         resolved,
                         key=lambda z: (0 if z["looped"] else 1, -round(z["gain"], 3), z["keyHi"] - z["keyLo"], -z["velHi"]),
                     )
+            else:
+                resolved = [dict(z, looped=False) for z in resolved]
 
             zone_start = len(zones)
+            decay_votes = 0
             for z in resolved:
                 cache_key = (
                     z["sampleId"], z["startOff"], z["endOff"],
@@ -722,7 +954,6 @@ def compile_bank(sf_path, mapping_path, out_dir, fmt):
                     pcm, l_start, l_end, srate = load_zone_pcm(sf, z)
                     if len(pcm) == 0:
                         continue
-                    norm_gain = compute_normalized_zone_gain(pcm, target_rms=0.25)
                     # 4-byte align each sample blob
                     while len(sample_blob) & 3:
                         sample_blob.append(0)
@@ -744,9 +975,13 @@ def compile_bank(sf_path, mapping_path, out_dir, fmt):
                         s_bytes = len(enc)
                         l_pred = 0
                         l_step = 0
-                    sample_cache[cache_key] = (s_off, s_bytes, len(pcm), l_start, l_end, l_pred, l_step, srate, zone_adpcm, norm_gain)
+                    sample_cache[cache_key] = (s_off, s_bytes, len(pcm), l_start, l_end, l_pred, l_step, srate, zone_adpcm, pcm)
 
-                s_off, s_bytes, length_frames, l_start, l_end, l_pred, l_step, srate, zone_adpcm, norm_gain = sample_cache[cache_key]
+                s_off, s_bytes, length_frames, l_start, l_end, l_pred, l_step, srate, zone_adpcm, pcm = sample_cache[cache_key]
+                norm_gain, z_decay = compute_postfilter_zone_gain(pcm, l_start, l_end, srate, z, is_drum, drum_key)
+                if z_decay:
+                    decay_votes += 1
+
                 flags = 0
                 if l_end > l_start:
                     flags |= HQ_ZONE_FLAG_LOOP
@@ -791,12 +1026,39 @@ def compile_bank(sf_path, mapping_path, out_dir, fmt):
                 skipped.append((wave_sym, f"{bank}:{preset} had 0 valid samples"))
                 continue
 
-            preset_key_to_idx[pkey] = len(presets)
+            pidx_new = len(presets)
+            preset_key_to_idx[pkey] = pidx_new
+            preset_is_decaying[pidx_new] = (not prefer_loop) or (decay_votes * 2 >= zone_count)
             presets.append((zone_start, zone_count))
 
         pidx = preset_key_to_idx[pkey]
         map_flags = HQ_MAP_FLAG_DRUM if is_drum else 0
-        c_map_rows.append((wave_sym, pidx, map_flags, drum_key, transpose, gain_trim, pitch_scale))
+        gba_rms = measure_gba_wave_rms(
+            gba_wave_bins.get(wave_sym),
+            wave_sym,
+            is_drum,
+            preset_is_decaying[pidx],
+        )
+        raw_map_rows.append((wave_sym, pidx, map_flags, drum_key, transpose, gain_trim, pitch_scale, gba_rms))
+
+    # Average GBA reference RMS across melodic sibling waves sharing the same presetIndex
+    # (e.g. piano1_48/60/72/84, trumpet_60/72/84, string_ensemble_60/72/84) so keysplit
+    # transitions remain 100% seamless while locking each preset to its exact GBA Emerald mix level.
+    preset_gba_rms_list = {}
+    for _wsym, pidx, mflags, _dkey, _tr, _gtrim, _ps, g_rms in raw_map_rows:
+        if (mflags & HQ_MAP_FLAG_DRUM) == 0:
+            preset_gba_rms_list.setdefault(pidx, []).append(g_rms)
+
+    c_map_rows = []
+    for wave_sym, pidx, mflags, drum_key, transpose, gain_trim, pitch_scale, g_rms in raw_map_rows:
+        if (mflags & HQ_MAP_FLAG_DRUM) == 0 and pidx in preset_gba_rms_list:
+            vals = preset_gba_rms_list[pidx]
+            ref_gba_rms = sum(vals) / len(vals)
+        else:
+            ref_gba_rms = g_rms
+        auto_parity = max(0.35, min(2.60, ref_gba_rms / HQ_REF_RMS))
+        final_entry_gain = gain_trim * auto_parity
+        c_map_rows.append((wave_sym, pidx, mflags, drum_key, transpose, final_entry_gain, pitch_scale))
 
     # Build hq_bank.bin
     header_size = 32
