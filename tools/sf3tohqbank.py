@@ -1135,100 +1135,6 @@ def compile_bank(sf_path, mapping_path, out_dir):
         final_entry_gain = gain_trim * auto_parity
         c_map_rows.append((wave_sym, pidx, mflags, drum_key, transpose, final_entry_gain, pitch_scale))
 
-    # Optional CGB/PSG pure-wave SF2 presets (Option 2: 1:80, 1:81, 8:80)
-    cgb_cfg = mapping.get("cgbPresets") or {}
-    cgb_square_row = (0, 0.0, 0)
-    cgb_wave_default_row = (0, 0.0, 0)
-    cgb_wave_rows = []
-
-    def ensure_cgb_preset(spec, label):
-        if not spec:
-            return None
-        b = int(spec["bank"])
-        p = int(spec["preset"])
-        g = float(spec.get("gain", 0.5))
-        tr = int(spec.get("transpose", 0))
-        tc = int(spec.get("tuneCents", 0))
-        fo = int(spec.get("filterOffset", 0))
-        atm = int(spec.get("attackTrimMs", 0))
-        pref_loop = bool(spec.get("preferLoop", True))
-        pkey_cgb = (b, p, False, 0, pref_loop, tc, fo, atm)
-        if pkey_cgb not in preset_key_to_idx:
-            reuse = next(
-                (idx for k, idx in preset_key_to_idx.items()
-                 if k[0] == b and k[1] == p and not k[2] and k[4] == pref_loop and k[5] == tc and k[6] == fo and k[7] == atm),
-                None,
-            )
-            if reuse is not None:
-                return (reuse, g, tr)
-            resolved_cgb = extract_preset_zones(sf, b, p)
-            if not resolved_cgb:
-                skipped.append((label, f"preset {b}:{p} not found or empty"))
-                return None
-            if pref_loop:
-                if any(z["looped"] for z in resolved_cgb):
-                    resolved_cgb = sorted(
-                        resolved_cgb,
-                        key=lambda z: (0 if z["looped"] else 1, -round(z["gain"], 3), z["keyHi"] - z["keyLo"], -z["velHi"]),
-                    )
-            else:
-                resolved_cgb = [dict(z, looped=False) for z in resolved_cgb]
-            z_start = len(zones)
-            for z in resolved_cgb:
-                ck = (z["sampleId"], z["startOff"], z["endOff"], z["loopStartOff"], z["loopEndOff"], z["looped"], atm)
-                if ck not in sample_cache:
-                    pcm, l_start, l_end, srate = load_zone_pcm(sf, z)
-                    if len(pcm) == 0:
-                        continue
-                    if atm > 0:
-                        pcm, l_start, l_end = apply_attack_trim(pcm, l_start, l_end, srate, atm)
-                    while len(sample_blob) & 3:
-                        sample_blob.append(0)
-                    s_off = len(sample_blob)
-                    enc = struct.pack(f"<{len(pcm)}h", *pcm)
-                    sample_blob.extend(enc)
-                    sample_cache[ck] = (s_off, len(enc), len(pcm), l_start, l_end, srate, pcm)
-                s_off, s_bytes, length_frames, l_start, l_end, srate, pcm = sample_cache[ck]
-                if fo != 0:
-                    eff_fc = max(1500, min(13500, z["filterFcCents"] + fo))
-                    z = dict(z, filterFcCents=eff_fc)
-                norm_gain, _ = compute_postfilter_zone_gain(pcm, l_start, l_end, srate, z, False, 0)
-                flags = HQ_ZONE_FLAG_LOOP if l_end > l_start else 0
-                if z["filterFcCents"] < 13200 or z["filterQ_cB"] > 0 or z["filterVelCents"] != 0:
-                    flags |= HQ_ZONE_FLAG_FILTER
-                if z["filterVelNeg"]:
-                    flags |= HQ_ZONE_FLAG_FILTER_VEL_NEG
-                pitch_at_ref = float(srate) * math.pow(2.0, (60 - z["rootKey"] + (z["totalTuneCents"] + tc) / 100.0) / 12.0)
-                zones.append({
-                    "keyLo": z["keyLo"], "keyHi": z["keyHi"],
-                    "velLo": z["velLo"], "velHi": z["velHi"],
-                    "flags": flags, "rootKey": z["rootKey"],
-                    "sampleOffset": s_off, "sampleBytes": s_bytes,
-                    "lengthFrames": length_frames, "loopStart": l_start, "loopEnd": l_end,
-                    "pitchScaleAtC4": pitch_at_ref, "gain": norm_gain,
-                    "filterFcCents": z["filterFcCents"], "filterModCents": z["filterModCents"],
-                    "filterVelCents": z["filterVelCents"], "filterQ_cB": z["filterQ_cB"],
-                    "modEnvSustain": z["modEnvSustain"], "modEnvDecayCoeff": z["modEnvDecayCoeff"],
-                })
-            if len(zones) == z_start:
-                skipped.append((label, f"preset {b}:{p} had 0 valid samples"))
-                return None
-            pidx_cgb = len(presets)
-            preset_key_to_idx[pkey_cgb] = pidx_cgb
-            presets.append((z_start, len(zones) - z_start))
-        return (preset_key_to_idx[pkey_cgb], g, tr)
-
-    sq_res = ensure_cgb_preset(cgb_cfg.get("square"), "cgbPresets.square")
-    if sq_res is not None:
-        cgb_square_row = sq_res
-    wv_res = ensure_cgb_preset(cgb_cfg.get("waveDefault"), "cgbPresets.waveDefault")
-    if wv_res is not None:
-        cgb_wave_default_row = wv_res
-    for wsym, wspec in (cgb_cfg.get("waveOverrides") or {}).items():
-        res = ensure_cgb_preset(wspec, f"cgbPresets.waveOverrides.{wsym}")
-        if res is not None:
-            cgb_wave_rows.append((wsym, res[0], res[1], res[2]))
-
     # Build hq_bank.bin
     header_size = 32
     preset_offset = header_size
@@ -1307,20 +1213,6 @@ def compile_bank(sf_path, mapping_path, out_dir):
             f.write("    { NULL, 0u, 0u, 0u, 0, 1.0f, 1.0f },\n")
         f.write("};\n\n")
         f.write(f"const u32 gHqBankMapCount = {len(c_map_rows)}u;\n\n")
-        for wsym, _, _, _ in cgb_wave_rows:
-            if wsym not in declared:
-                f.write(f"extern const struct WaveData {wsym};\n")
-                declared.add(wsym)
-        f.write(
-            f"const struct HqMapEntry gHqCgbSquare = {{ NULL, {cgb_square_row[0]}u, 0u, 0u, {cgb_square_row[2]}, {cgb_square_row[1]:.4f}f, 1.0f }};\n"
-            f"const struct HqMapEntry gHqCgbWaveDefault = {{ NULL, {cgb_wave_default_row[0]}u, 0u, 0u, {cgb_wave_default_row[2]}, {cgb_wave_default_row[1]:.4f}f, 1.0f }};\n"
-            "const struct HqMapEntry gHqCgbWaveMap[] = {\n"
-        )
-        for wsym, pidx_w, gw, tr_w in cgb_wave_rows:
-            f.write(f"    {{ &{wsym}, {pidx_w}u, 0u, 0u, {tr_w}, {gw:.4f}f, 1.0f }},\n")
-        if not cgb_wave_rows:
-            f.write("    { NULL, 0u, 0u, 0u, 0, 0.0f, 1.0f },\n")
-        f.write(f"}};\nconst u32 gHqCgbWaveMapCount = {len(cgb_wave_rows)}u;\n\n")
         f.write("#endif // defined(PORTABLE) && defined(AUDIO_BACKEND_HQ)\n")
 
     print(

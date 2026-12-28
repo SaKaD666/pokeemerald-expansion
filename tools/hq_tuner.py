@@ -120,42 +120,6 @@ def render_cgb_ref_a(role, nibs, test_note, test_vel=112, max_duration_s=RENDER_
     return buf
 
 
-def build_cgb_profile_entries(orig_text, repo_root):
-    try:
-        cfg = json.loads(orig_text).get("cgbPresets") or {}
-    except Exception:
-        cfg = {}
-    defaults = {
-        "square": {"bank": 1, "preset": 80, "gain": 0.75},
-        "waveSine": {"bank": 8, "preset": 80, "gain": 0.53},
-        "waveSquare": {"bank": 1, "preset": 80, "gain": 0.65},
-        "waveSaw": {"bank": 1, "preset": 81, "gain": 0.45},
-    }
-    out = []
-    for role in ("square", "waveSine", "waveSquare", "waveSaw"):
-        spec = dict(defaults[role])
-        if role in cfg and isinstance(cfg[role], dict):
-            spec.update(cfg[role])
-        elif role == "waveSaw" and isinstance(cfg.get("waveDefault"), dict):
-            spec.update(cfg["waveDefault"])
-        e = {
-            "wave": f"[CGB] {role}",
-            "bank": int(spec["bank"]),
-            "preset": int(spec["preset"]),
-            "gain": float(spec.get("gain", 0.5)),
-            "kind": "cgb_profile",
-            "cgb_role": role,
-            "_cgb_samples": load_programmable_wave_nibbles(repo_root, CGB_REF_WAVES[role]),
-        }
-        for k in ("transpose", "tuneCents", "filterOffset", "attackTrimMs"):
-            if int(spec.get(k, 0)) != 0:
-                e[k] = int(spec[k])
-        if "preferLoop" in spec:
-            e["preferLoop"] = bool(spec["preferLoop"])
-        out.append(e)
-    return out
-
-
 def note_name(midi):
     midi = int(round(midi))
     return f"{NOTE_NAMES[midi % 12]}{(midi // 12) - 1}"
@@ -711,8 +675,8 @@ def format_mapping_entry_line(indent, entry):
 
 def apply_mapping_updates_to_text(orig_text, orig_entries, cur_entries):
     data = json.loads(orig_text)
-    orig_by_wave = {e["wave"]: e for e in orig_entries if e.get("kind") != "cgb_profile"}
-    cur_by_wave = {e["wave"]: e for e in cur_entries if e.get("kind") != "cgb_profile"}
+    orig_by_wave = {e["wave"]: e for e in orig_entries}
+    cur_by_wave = {e["wave"]: e for e in cur_entries}
 
     instruments = data.get("instruments") or []
     for i, item in enumerate(instruments):
@@ -720,42 +684,6 @@ def apply_mapping_updates_to_text(orig_text, orig_entries, cur_entries):
         if wsym in cur_by_wave and wsym in orig_by_wave and not entries_equal(cur_by_wave[wsym], orig_by_wave[wsym]):
             instruments[i] = canonical_entry(cur_by_wave[wsym])
     data["instruments"] = instruments
-
-    # Update cgbPresets if any CGB profile entry was modified
-    cgb_orig = {e["cgb_role"]: e for e in orig_entries if e.get("kind") == "cgb_profile"}
-    cgb_cur = {e["cgb_role"]: e for e in cur_entries if e.get("kind") == "cgb_profile"}
-    cgb_changed = {
-        role: cgb_cur[role]
-        for role in ("square", "waveSine", "waveSquare", "waveSaw")
-        if role in cgb_cur and role in cgb_orig and not entries_equal(cgb_cur[role], cgb_orig[role])
-    }
-    if cgb_changed:
-        cgb_cfg = data.get("cgbPresets") or {}
-        if "square" in cgb_changed:
-            sq = cgb_changed["square"]
-            cgb_cfg["square"] = {"bank": int(sq["bank"]), "preset": int(sq["preset"]), "gain": round(float(sq.get("gain", 0.75)), 3)}
-            for k in ("transpose", "tuneCents", "filterOffset", "attackTrimMs"):
-                if int(sq.get(k, 0)) != 0:
-                    cgb_cfg["square"][k] = int(sq[k])
-        if "waveSaw" in cgb_changed:
-            ws = cgb_changed["waveSaw"]
-            cgb_cfg["waveDefault"] = {"bank": int(ws["bank"]), "preset": int(ws["preset"]), "gain": round(float(ws.get("gain", 0.45)), 3)}
-        role_waves = {
-            "waveSine": {"ProgrammableWaveData_1", "ProgrammableWaveData_2", "ProgrammableWaveData_14", "ProgrammableWaveData_15", "ProgrammableWaveData_16"},
-            "waveSquare": {"ProgrammableWaveData_6", "ProgrammableWaveData_7", "ProgrammableWaveData_8"},
-            "waveSaw": {f"ProgrammableWaveData_{i}" for i in (3, 4, 5, 9, 10, 11, 12, 13, 17, 18, 19, 20, 21, 22, 23, 24, 25)},
-        }
-        ov = cgb_cfg.get("waveOverrides") or {}
-        for role, wset in role_waves.items():
-            if role in cgb_changed:
-                ce = cgb_changed[role]
-                for wsym in wset:
-                    if wsym in ov:
-                        ov[wsym]["bank"] = int(ce["bank"])
-                        ov[wsym]["preset"] = int(ce["preset"])
-                        ov[wsym]["gain"] = round(float(ce.get("gain", 0.5)), 3)
-        cgb_cfg["waveOverrides"] = ov
-        data["cgbPresets"] = cgb_cfg
 
     result = json.dumps(data, indent=2, ensure_ascii=False) + "\n"
     json.loads(result)
@@ -824,17 +752,6 @@ def run_self_test(sf, orig_text, entries, gba_bins):
     reformatted = apply_mapping_updates_to_text(orig_text, entries, [dict(e) for e in entries])
     diff_zero = reformatted == orig_text
 
-    # Verify the 4 CGB profiles
-    cgb_ok = 0
-    cgb_entries = build_cgb_profile_entries(orig_text, REPO_ROOT)
-    for ce in cgb_entries:
-        ba = render_cgb_ref_a(ce["cgb_role"], ce.get("_cgb_samples"), 60, 112, max_duration_s=0.15)
-        bb, meta = render_hq(sf, None, ce, 60, 112, pcm_cache, max_duration_s=0.15, use_biquad=True)
-        if ba and bb and meta.get("zone"):
-            cgb_ok += 1
-        else:
-            failures.append((ce["wave"], f"zone HQ introuvable ({ce['bank']}:{ce['preset']})"))
-
     drum_entries = [e for e in entries if e.get("drum") or "drumKey" in e]
     drums_ok = 0
     for de in drum_entries:
@@ -865,7 +782,7 @@ def run_self_test(sf, orig_text, entries, gba_bins):
             drums_ok += 1
 
     dt = time.monotonic() - t0
-    print(f"[self-test] {ok}/{len(entries)} DS OK + {cgb_ok}/{len(cgb_entries)} CGB OK + {drums_ok}/{len(drum_entries)} drums OK (biquad 1:1 actif), {len(failures)} échecs, diff_zero={diff_zero}, {dt:.2f}s")
+    print(f"[self-test] {ok}/{len(entries)} DS OK + {drums_ok}/{len(drum_entries)} drums OK (biquad 1:1 actif), {len(failures)} échecs, diff_zero={diff_zero}, {dt:.2f}s")
     for wsym, reason in failures:
         print(f"  FAIL: {wsym}: {reason}")
     return 0 if (not failures and diff_zero) else 1
@@ -882,8 +799,6 @@ class TunerApp:
         self.mapping_path = mapping_path
         self.orig_text = orig_text
         self.orig_entries = [dict(e) for e in orig_entries]
-        cgb_profiles = build_cgb_profile_entries(orig_text, REPO_ROOT)
-        self.orig_entries.extend(dict(e) for e in cgb_profiles)
         self.entries = [dict(e) for e in self.orig_entries]
         self.player = player
         self.pcm_cache = {}
@@ -2126,13 +2041,6 @@ def run_audit(sf, mapping_obj, orig_entries, gba_bins, drums_only=False):
     print("wave | status | tune | dC_med | spread | corr | oct | new_tune | dB_full | dB_40ms | velDrift | loop")
     for r in sorted(ds_results, key=lambda x: (x["status"] == "OK", -abs(x["dC_med"]))):
         print(f"{r['wave']} | {r['status']:13s} | {r['tune_cur']:+4d} | {r['dC_med']:+6.1f} | {r['spread_c']:6.1f} | {r['corr_med']:4.2f} | {r['oct_err']:+4d} | {r['new_tune']:+4d} | {r['dB_full']:+7.2f} | {r['dB_40ms']:+7.2f} | {r['vel_drift_dB']:+8.2f} | {'OK' if r['loop_ok'] else 'DIFF'}")
-
-    print("\n=== AUDIT EXHAUSTIF CGB (Square + ProgrammableWaveData_1..25) ===")
-    print("cgb_id | preset | transpose | gba_f0_Hz | hq_f0_Hz | dC_cents | octave_err | dB_rms | statut")
-    cgb_results = _audit_cgb_all(sf, mapping_obj, pcm_cache)
-    for row in cgb_results:
-        cid, pr, tr, gf, hf, dc, oe, db, st = row
-        print(f"{cid:24s} | {pr:6s} | {tr:+4d} | {gf:9.2f} | {hf:8.2f} | {dc:+8.1f} | {oe:+10d} | {db:+6.2f} | {st}")
 
     print("\n=== ZOOM mus_intro.s ===")
     intro_waves = [
