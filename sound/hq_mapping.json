@@ -55,7 +55,9 @@
       "wave": "DirectSoundWaveData_sc88pro_glockenspiel",
       "bank": 0,
       "preset": 9,
-      "gain": 0.9
+      "transpose": 12,
+      "gain": 0.9,
+      "tuneCents": 0
     },
     {
       "wave": "DirectSoundWaveData_sc88pro_xylophone",
@@ -89,7 +91,6 @@
       "bank": 0,
       "preset": 19,
       "tuneCents": 1,
-      "attackTrimMs": 45,
       "gain": 0.87
     },
     {
