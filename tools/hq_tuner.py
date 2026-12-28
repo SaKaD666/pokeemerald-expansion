@@ -1719,12 +1719,381 @@ class TunerApp:
                     self.play_action("b")
 
 
+def _detect_active_window(gba_buf, sr=SAMPLE_RATE):
+    win = max(1, int(sr * 0.010))
+    n = len(gba_buf)
+    if n < win * 2:
+        return 0, n
+    rms_list = []
+    for i in range(0, n - win + 1, win):
+        s = 0.0
+        for v in gba_buf[i:i + win]:
+            s += v * v
+        rms_list.append(math.sqrt(s / win))
+    if not rms_list:
+        return 0, n
+    peak = max(rms_list)
+    if peak < 1e-7:
+        return 0, min(n, int(sr * 0.080))
+    peak_idx = rms_list.index(peak)
+    # Detect rapid decay after early peak
+    fast_decay = False
+    if peak_idx <= 3:
+        check_end = min(len(rms_list), peak_idx + 15)
+        if any(r < peak * 0.5 for r in rms_list[peak_idx:check_end]):
+            fast_decay = True
+    start_ms = 15 if fast_decay else 30
+    start_idx = min(len(rms_list) - 1, start_ms // 10)
+    thresh = peak * 0.1  # -20 dB
+    end_idx = len(rms_list)
+    for j in range(max(start_idx + 1, peak_idx + 1), len(rms_list)):
+        if rms_list[j] < thresh:
+            end_idx = j
+            break
+    s0 = start_idx * win
+    s1 = min(n, end_idx * win)
+    min_len = int(sr * 0.080)
+    max_len = int(sr * 0.450)
+    if s1 - s0 < min_len:
+        s1 = min(n, s0 + min_len)
+    elif s1 - s0 > max_len:
+        s1 = s0 + max_len
+    return s0, s1
+
+
+def _log_freq_xcorr(sig_a, sig_b, sr=SAMPLE_RATE):
+    import numpy as np  # lazy import so TUI/self-test stay 100% stdlib
+    f_min, f_max, step_c = 60.0, 6000.0, 0.5
+    n_bins = int(round(1200.0 * math.log2(f_max / f_min) / step_c))
+    log_freqs = f_min * (2.0 ** (np.arange(n_bins) * step_c / 1200.0))
+
+    def to_spec(sig):
+        seg = np.asarray(sig, dtype=np.float64)
+        if seg.size < 256:
+            return None
+        w = np.hanning(seg.size)
+        nfft = 1 << int(math.ceil(math.log2(seg.size * 4)))
+        mag = np.abs(np.fft.rfft(seg * w, n=nfft))
+        freqs = np.fft.rfftfreq(nfft, 1.0 / sr)
+        db = 20.0 * np.log10(np.maximum(mag, 1e-9))
+        g = np.interp(log_freqs, freqs, db)
+        k = 241
+        ma = np.convolve(np.pad(g, (k // 2, k // 2), mode="edge"), np.ones(k) / float(k), mode="valid")
+        wh = np.maximum(0.0, g - ma)
+        norm = np.linalg.norm(wh)
+        return (wh / norm) if norm > 1e-9 else None
+
+    sa = to_spec(sig_a)
+    sb = to_spec(sig_b)
+    if sa is None or sb is None:
+        return 0.0, 0.0, 0
+
+    def best_in(center_c, half_c):
+        bc = center_c
+        bv = -1.0
+        n = sa.size
+        c0 = int(round((center_c - half_c) / step_c))
+        c1 = int(round((center_c + half_c) / step_c))
+        for sh in range(c0, c1 + 1, 2):
+            v = float(np.dot(sa[:n - sh], sb[sh:])) if sh >= 0 else float(np.dot(sa[-sh:], sb[:n + sh]))
+            if v > bv:
+                bv = v
+                bc = sh * step_c
+        sc = int(round(bc / step_c))
+        for sh in (sc - 1, sc, sc + 1):
+            v = float(np.dot(sa[:n - sh], sb[sh:])) if sh >= 0 else float(np.dot(sa[-sh:], sb[:n + sh]))
+            if v > bv:
+                bv = v
+                bc = sh * step_c
+        return bc, bv
+
+    dc, cv = best_in(0.0, 150.0)
+    oct_err = 0
+    best_ov = cv
+    for oct_sh in (-2400, -1200, 1200, 2400):
+        _, ov = best_in(float(oct_sh), 60.0)
+        if ov > best_ov + 0.12:
+            best_ov = ov
+            oct_err = oct_sh
+    return dc, cv, oct_err
+
+
+def _audit_ds_entry(sf, bp, entry, pcm_cache):
+    import statistics
+    w = entry["wave"]
+    inharmonic_keys = ("timpani", "tubular_bell", "glockenspiel", "xylophone", "taiko")
+    is_inharm = any(k in w for k in inharmonic_keys)
+    if "_39" in w or "_48" in w or "_51" in w:
+        notes = [48, 55, 60]
+    elif "_72" in w or "_84" in w:
+        notes = [72, 79, 84]
+    else:
+        notes = [60, 67, 72]
+
+    gba_info = read_gba_wave(bp)
+    gba_loop = bool(gba_info.get("looped", False))
+    zones = sf_mod.extract_preset_zones(sf, int(entry["bank"]), int(entry["preset"])) or []
+    hq_loops = set(bool(z.get("looped", False)) for z in zones)
+    loop_ok = (gba_loop in hq_loops) and (len(hq_loops) == 1)
+
+    dcs, corrs, octs = [], [], []
+    for mk in notes:
+        a = render_gba(gba_info, mk, False, max_duration_s=0.80)
+        b = render_hq(sf, bp, entry, mk, 112, pcm_cache, max_duration_s=0.80)
+        a_buf = a[0] if isinstance(a, tuple) else a
+        b_buf = b[0] if isinstance(b, tuple) else b
+        s0, s1 = _detect_active_window(a_buf)
+        dc, cv, oe = _log_freq_xcorr(a_buf[s0:s1], b_buf[s0:s1])
+        dcs.append(dc)
+        corrs.append(cv)
+        octs.append(oe)
+
+    dC_med = float(statistics.median(dcs))
+    spread_c = float(max(dcs) - min(dcs))
+    corr_med = float(statistics.median(corrs))
+    corr_min = float(min(corrs))
+    oct_err = octs[1] if octs.count(octs[1]) >= 2 else (next((o for o in octs if o != 0), 0))
+
+    # Control metrics on median note
+    mn = notes[1]
+    a_m = render_gba(gba_info, mn, False, max_duration_s=0.80)
+    b_112 = render_hq(sf, bp, entry, mn, 112, pcm_cache, max_duration_s=0.80)
+    b_64 = render_hq(sf, bp, entry, mn, 64, pcm_cache, max_duration_s=0.80)
+    a_m = a_m[0] if isinstance(a_m, tuple) else a_m
+    b_112 = b_112[0] if isinstance(b_112, tuple) else b_112
+    b_64 = b_64[0] if isinstance(b_64, tuple) else b_64
+
+    def rms_db(arr):
+        if not arr:
+            return -99.0
+        r = math.sqrt(sum(x * x for x in arr) / len(arr))
+        return 20.0 * math.log10(max(r, 1e-9))
+
+    n40 = int(SAMPLE_RATE * 0.040)
+    dB_full = rms_db(b_112) - rms_db(a_m)
+    dB_40ms = rms_db(b_112[:n40]) - rms_db(a_m[:n40])
+    vel_drift_dB = rms_db(b_64) - rms_db(b_112)
+
+    tune_cur = int(entry.get("tuneCents", 0))
+    auto_ok = (
+        not is_inharm
+        and oct_err == 0
+        and abs(dC_med) > 4.0
+        and ((corr_med >= 0.45 and spread_c <= 20.0) or (corr_med >= 0.40 and spread_c <= 12.0))
+    )
+    if is_inharm:
+        status = "MANUEL"
+        new_tune = tune_cur
+    elif oct_err != 0:
+        status = "OCTAVE_ERR"
+        new_tune = tune_cur
+    elif auto_ok:
+        status = "AUTO_PITCH"
+        new_tune = int(round(tune_cur - dC_med))
+    elif corr_med < 0.40:
+        status = "MANUEL"
+        new_tune = tune_cur
+    elif spread_c > 6.0:
+        status = "ZONE_MISMATCH"
+        new_tune = tune_cur
+    else:
+        status = "OK"
+        new_tune = tune_cur
+
+    return {
+        "wave": w, "tune_cur": tune_cur, "new_tune": new_tune,
+        "notes": notes, "dcs": dcs, "dC_med": dC_med, "spread_c": spread_c,
+        "corr_med": corr_med, "corr_min": corr_min, "oct_err": oct_err,
+        "dB_full": dB_full, "dB_40ms": dB_40ms, "vel_drift_dB": vel_drift_dB,
+        "loop_ok": loop_ok, "status": status,
+    }
+
+
+def _render_cgb_wave_hw(nibs, note, duty=0.5, is_square=False, dur_s=0.45):
+    # Exact GBA hardware timer: round(2048 - 131072 / freqHz) for Square, 65536 / freqHz for 32-sample Wave
+    total = max(1, int(round(SAMPLE_RATE * dur_s)))
+    target_hz = 440.0 * math.pow(2.0, (note - 69.0) / 12.0)
+    if is_square:
+        timer = max(0, min(2047, int(round(2048.0 - 131072.0 / target_hz))))
+        actual_hz = 131072.0 / (2048.0 - timer)
+        phase = 0.0
+        step = actual_hz / SAMPLE_RATE
+        amp = 0.20
+        buf = [0.0] * total
+        for i in range(total):
+            buf[i] = amp if phase < duty else -amp
+            phase += step
+            if phase >= 1.0:
+                phase -= 1.0
+        return buf, actual_hz
+    else:
+        # Match cgb_audio.c: same freqTable[timer & 0x7FF] = 131072 / (2048 - timer) Hz
+        timer = max(0, min(2047, int(round(2048.0 - 131072.0 / target_hz))))
+        table = nibs if nibs else [15 if i < 16 else 0 for i in range(32)]
+        n = len(table)
+        is_2cyc = (n == 32 and table[:16] == table[16:])
+        step = ((131072.0 / (2048.0 - timer)) * (n * 0.5 if is_2cyc else n)) / SAMPLE_RATE
+        phase = 0.0
+        amp = 0.20
+        buf = [0.0] * total
+        for i in range(total):
+            buf[i] = ((table[int(phase) % n] - 7.5) / 7.5) * amp
+            phase += step
+        actual_hz = 131072.0 / (2048.0 - timer)
+        return buf, actual_hz
+
+
+def _audit_cgb_all(sf, mapping_obj, pcm_cache):
+    cgb_cfg = mapping_obj.get("cgbPresets", {})
+    sq_spec = cgb_cfg.get("square", {"bank": 1, "preset": 80, "gain": 0.75})
+    wd_spec = cgb_cfg.get("waveDefault", {"bank": 1, "preset": 81, "gain": 0.45})
+    wo_map = cgb_cfg.get("waveOverrides", {})
+
+    def rms_db(arr):
+        if not arr:
+            return -99.0
+        return 20.0 * math.log10(max(math.sqrt(sum(x * x for x in arr) / len(arr)), 1e-9))
+
+    results = []
+    # Square duties
+    for duty in (0.125, 0.25, 0.50):
+        buf_a, gba_f0 = _render_cgb_wave_hw(None, 60, duty=duty, is_square=True)
+        entry_hq = {"wave": "cgb_square", "bank": sq_spec["bank"], "preset": sq_spec["preset"], "gain": sq_spec.get("gain", 0.75), "transpose": sq_spec.get("transpose", 0)}
+        b_out = render_hq(sf, None, entry_hq, 60, 100, pcm_cache, max_duration_s=0.45, use_biquad=False)
+        buf_b = b_out[0] if isinstance(b_out, tuple) else b_out
+        dc, cv, oe = _log_freq_xcorr(buf_a, buf_b)
+        hq_f0 = gba_f0 * math.pow(2.0, (dc + oe) / 1200.0)
+        stat = "OCTAVE_ERR" if oe != 0 else ("OK" if abs(dc) <= 4.0 else "CHECK")
+        results.append((f"Square({duty*100:.1f}%)", f"{sq_spec['bank']}:{sq_spec['preset']}", int(sq_spec.get("transpose", 0)), gba_f0, hq_f0, dc, oe, rms_db(buf_b), stat))
+
+    # All 25 ProgrammableWaveData_1..25
+    for idx in range(1, 26):
+        sym = f"ProgrammableWaveData_{idx}"
+        spec = wo_map.get(sym, wd_spec)
+        tr = int(spec.get("transpose", 0))
+        nibs = load_programmable_wave_nibbles(REPO_ROOT, sym)
+        buf_a, gba_f0 = _render_cgb_wave_hw(nibs, 60, is_square=False)
+        entry_hq = {"wave": sym, "bank": spec["bank"], "preset": spec["preset"], "gain": spec.get("gain", 0.45), "transpose": tr}
+        b_out = render_hq(sf, None, entry_hq, 60, 100, pcm_cache, max_duration_s=0.45, use_biquad=False)
+        buf_b = b_out[0] if isinstance(b_out, tuple) else b_out
+        dc, cv, oe = _log_freq_xcorr(buf_a, buf_b)
+        hq_f0 = 261.63 * math.pow(2.0, tr / 12.0) * math.pow(2.0, dc / 1200.0)
+        stat = "OCTAVE_ERR" if oe != 0 else ("OK" if abs(dc) <= 4.0 else "CHECK")
+        results.append((sym, f"{spec['bank']}:{spec['preset']}", tr, gba_f0, hq_f0, dc, oe, rms_db(buf_b), stat))
+    return results
+
+
+def run_audit(sf, mapping_obj, orig_entries, gba_bins):
+    pcm_cache = {}
+    ds_results = []
+    for e in orig_entries:
+        if e.get("drum"):
+            continue
+        bp = gba_bins.get(e["wave"])
+        if not bp:
+            continue
+        ds_results.append(_audit_ds_entry(sf, bp, e, pcm_cache))
+
+    counts = {}
+    for r in ds_results:
+        counts[r["status"]] = counts.get(r["status"], 0) + 1
+    print("=== AUDIT DIRECTSOUND (hors drums) ===")
+    print("Résumé:", " | ".join(f"{k}={v}" for k, v in sorted(counts.items())))
+    print("wave | status | tune | dC_med | spread | corr | oct | new_tune | dB_full | dB_40ms | velDrift | loop")
+    for r in sorted(ds_results, key=lambda x: (x["status"] == "OK", -abs(x["dC_med"]))):
+        print(f"{r['wave']} | {r['status']:13s} | {r['tune_cur']:+4d} | {r['dC_med']:+6.1f} | {r['spread_c']:6.1f} | {r['corr_med']:4.2f} | {r['oct_err']:+4d} | {r['new_tune']:+4d} | {r['dB_full']:+7.2f} | {r['dB_40ms']:+7.2f} | {r['vel_drift_dB']:+8.2f} | {'OK' if r['loop_ok'] else 'DIFF'}")
+
+    print("\n=== AUDIT EXHAUSTIF CGB (Square + ProgrammableWaveData_1..25) ===")
+    print("cgb_id | preset | transpose | gba_f0_Hz | hq_f0_Hz | dC_cents | octave_err | dB_rms | statut")
+    cgb_results = _audit_cgb_all(sf, mapping_obj, pcm_cache)
+    for row in cgb_results:
+        cid, pr, tr, gf, hf, dc, oe, db, st = row
+        print(f"{cid:24s} | {pr:6s} | {tr:+4d} | {gf:9.2f} | {hf:8.2f} | {dc:+8.1f} | {oe:+10d} | {db:+6.2f} | {st}")
+
+    print("\n=== ZOOM mus_intro.s ===")
+    intro_waves = [
+        ("mus_intro_1", "VOICE 48", "DirectSoundWaveData_sc88pro_string_ensemble_60"),
+        ("mus_intro_2", "VOICE 73", "DirectSoundWaveData_sc88pro_flute"),
+        ("mus_intro_2", "VOICE 60", "DirectSoundWaveData_sc88pro_french_horn_72"),
+        ("mus_intro_2", "VOICE 1", "DirectSoundWaveData_sc88pro_piano1_72"),
+        ("mus_intro_2", "VOICE 48", "DirectSoundWaveData_sc88pro_string_ensemble_84"),
+        ("mus_intro_3", "VOICE 58", "DirectSoundWaveData_sc88pro_tuba_51"),
+        ("mus_intro_3", "VOICE 58", "DirectSoundWaveData_sc88pro_tuba_39"),
+        ("mus_intro_3", "VOICE 47", "DirectSoundWaveData_sc88pro_timpani"),
+        ("mus_intro_4", "VOICE 45", "DirectSoundWaveData_sc88pro_pizzicato_strings"),
+        ("mus_intro_4", "VOICE 56", "DirectSoundWaveData_sc88pro_trumpet_72"),
+        ("mus_intro_4", "VOICE 46", "DirectSoundWaveData_sc88pro_harp"),
+    ]
+    by_w = {r["wave"]: r for r in ds_results}
+    for trk, vc, ws in intro_waves:
+        r = by_w.get(ws)
+        if r:
+            print(f"  {trk:12s} | {vc:8s} | {ws:48s} | {r['status']:13s} | dC={r['dC_med']:+6.1f} | new={r['new_tune']:+4d} | loop={'OK' if r['loop_ok'] else 'DIFF'}")
+        else:
+            print(f"  {trk:12s} | {vc:8s} | {ws:48s} | NON_AUDIT")
+    print("  mus_intro_7  | VOICE 81/84/85 | CGB Square 1/2 -> voir tableau Square ci-dessus")
+    print("  mus_intro_8  | VOICE 83/86    | CGB Square 1/2 -> voir tableau Square ci-dessus")
+    return 0
+
+
+def run_auto_tune_pitch(sf, mapping_path, orig_text, orig_entries, gba_bins, apply_changes=False):
+    pcm_cache = {}
+    changes = []
+    cur_entries = [dict(x) for x in orig_entries]
+    for idx, e in enumerate(orig_entries):
+        if e.get("drum"):
+            continue
+        bp = gba_bins.get(e["wave"])
+        if not bp:
+            continue
+        r = _audit_ds_entry(sf, bp, e, pcm_cache)
+        if r["status"] == "AUTO_PITCH" and r["new_tune"] != r["tune_cur"]:
+            changes.append((idx, r))
+
+    mode_lbl = "APPLY" if apply_changes else "DRY-RUN"
+    print(f"=== AUTO-TUNE-PITCH ({mode_lbl}) : {len(changes)} changements AUTO_PITCH ===")
+    print("wave | tune_avant | dC_avant | tune_apres | corr | spread")
+    for idx, r in changes:
+        print(f"{r['wave']} | {r['tune_cur']:+10d} | {r['dC_med']:+8.1f} | {r['new_tune']:+10d} | {r['corr_med']:4.2f} | {r['spread_c']:6.1f}")
+
+    if not apply_changes:
+        print("(Dry-run : aucun fichier modifié. Relancer avec --apply pour écrire sound/hq_mapping.json.)")
+        return 0
+
+    data = json.loads(orig_text)
+    inst_by_wave = {e["wave"]: e for e in data.get("instruments", [])}
+    for idx, r in changes:
+        w = cur_entries[idx]["wave"]
+        if w in inst_by_wave:
+            if r["new_tune"] == 0:
+                inst_by_wave[w].pop("tuneCents", None)
+                cur_entries[idx].pop("tuneCents", None)
+            else:
+                inst_by_wave[w]["tuneCents"] = r["new_tune"]
+                cur_entries[idx]["tuneCents"] = r["new_tune"]
+    new_text = json.dumps(data, indent=2, ensure_ascii=False) + "\n"
+    json.loads(new_text)
+    tmp_path = mapping_path + ".tmp"
+    with open(tmp_path, "w", encoding="utf-8") as f:
+        f.write(new_text)
+    os.replace(tmp_path, mapping_path)
+    print("\n=== VERIFICATION APRES APPLICATION ===")
+    for idx, r in changes:
+        bp = gba_bins.get(cur_entries[idx]["wave"])
+        after = _audit_ds_entry(sf, bp, cur_entries[idx], {})
+        print(f"{r['wave']} | {r['dC_med']:+6.1f} c -> {after['dC_med']:+6.1f} c ({after['status']})")
+    return 0
+
+
 def main():
     ap = argparse.ArgumentParser(description="TUI interactif de tuning A/B (biquad 1:1) pour sound/hq_mapping.json")
     ap.add_argument("--sf2", default=str(REPO_ROOT / "GeneralUser-GS.sf2"), help="Chemin du SoundFont .sf2/.sf3")
     ap.add_argument("--mapping", default=str(REPO_ROOT / "sound" / "hq_mapping.json"), help="Chemin de hq_mapping.json")
     ap.add_argument("--filter", default="", help="Filtre initial sur le nom de la wave")
     ap.add_argument("--self-test", action="store_true", help="Valide les 71 entrées sans audio ni écriture")
+    ap.add_argument("--audit", action="store_true", help="Audit complet d'accordage/gain/boucle DS + CGB + mus_intro")
+    ap.add_argument("--auto-tune-pitch", action="store_true", help="Propose (dry-run) les tuneCents AUTO_PITCH")
+    ap.add_argument("--apply", action="store_true", help="Applique réellement --auto-tune-pitch dans hq_mapping.json")
     args = ap.parse_args()
 
     sf_path = os.path.abspath(args.sf2)
@@ -1741,6 +2110,10 @@ def main():
 
     if args.self_test:
         return run_self_test(sf, orig_text, orig_entries, gba_bins)
+    if args.audit:
+        return run_audit(sf, mapping_obj, orig_entries, gba_bins)
+    if args.auto_tune_pitch:
+        return run_auto_tune_pitch(sf, mapping_path, orig_text, orig_entries, gba_bins, apply_changes=args.apply)
 
     player = detect_audio_player()
     if not player:

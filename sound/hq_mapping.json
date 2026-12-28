@@ -169,7 +169,7 @@
       "wave": "DirectSoundWaveData_sc88pro_piano1_48",
       "bank": 0,
       "preset": 0,
-      "tuneCents": -9,
+      "tuneCents": -2,
       "gain": 0.97
     },
     {
@@ -183,7 +183,7 @@
       "wave": "DirectSoundWaveData_sc88pro_piano1_72",
       "bank": 0,
       "preset": 0,
-      "tuneCents": -12,
+      "tuneCents": -4,
       "gain": 1.03
     },
     {
@@ -198,7 +198,7 @@
       "bank": 0,
       "preset": 1,
       "transpose": -12,
-      "tuneCents": -7,
+      "tuneCents": -1,
       "gain": 0.84
     },
     {
@@ -220,7 +220,8 @@
       "bank": 0,
       "preset": 9,
       "transpose": 12,
-      "gain": 0.9
+      "gain": 0.9,
+      "tuneCents": 0
     },
     {
       "wave": "DirectSoundWaveData_sc88pro_xylophone",
@@ -240,7 +241,7 @@
       "wave": "DirectSoundWaveData_sc88pro_organ2",
       "bank": 0,
       "preset": 16,
-      "tuneCents": 2,
+      "tuneCents": -8,
       "gain": 0.995
     },
     {
@@ -260,7 +261,7 @@
       "wave": "DirectSoundWaveData_sc88pro_accordion",
       "bank": 0,
       "preset": 21,
-      "tuneCents": -5,
+      "tuneCents": 5,
       "gain": 0.965
     },
     {
@@ -274,7 +275,7 @@
       "wave": "DirectSoundWaveData_sd90_classical_overdrive_guitar",
       "bank": 0,
       "preset": 29,
-      "tuneCents": 4,
+      "tuneCents": -8,
       "gain": 1.05
     },
     {
@@ -282,7 +283,7 @@
       "bank": 0,
       "preset": 30,
       "transpose": -12,
-      "tuneCents": 7,
+      "tuneCents": 2,
       "gain": 0.78
     },
     {
@@ -341,7 +342,7 @@
       "bank": 1,
       "preset": 38,
       "transpose": -12,
-      "tuneCents": -6,
+      "tuneCents": -2,
       "gain": 0.8
     },
     {
@@ -349,7 +350,7 @@
       "bank": 0,
       "preset": 45,
       "preferLoop": false,
-      "tuneCents": 18,
+      "tuneCents": -12,
       "gain": 1.0
     },
     {
@@ -371,7 +372,7 @@
       "wave": "DirectSoundWaveData_sc88pro_string_ensemble_60",
       "bank": 0,
       "preset": 48,
-      "tuneCents": -11,
+      "tuneCents": -2,
       "gain": 0.77
     },
     {
@@ -385,14 +386,14 @@
       "wave": "DirectSoundWaveData_sc88pro_string_ensemble_84",
       "bank": 0,
       "preset": 48,
-      "tuneCents": -5,
+      "tuneCents": -10,
       "gain": 0.7
     },
     {
       "wave": "DirectSoundWaveData_classical_choir_voice_ahhs",
       "bank": 0,
       "preset": 52,
-      "tuneCents": 39,
+      "tuneCents": 8,
       "gain": 1.04
     },
     {
@@ -406,14 +407,13 @@
       "bank": 0,
       "preset": 53,
       "transpose": 12,
-      "tuneCents": 36,
+      "tuneCents": 4,
       "gain": 0.995
     },
     {
       "wave": "DirectSoundWaveData_sc88pro_trumpet_60",
       "bank": 0,
       "preset": 56,
-      "tuneCents": -8,
       "gain": 0.96
     },
     {
@@ -427,7 +427,7 @@
       "wave": "DirectSoundWaveData_sc88pro_trumpet_84",
       "bank": 0,
       "preset": 56,
-      "tuneCents": -27,
+      "tuneCents": 4,
       "gain": 0.94
     },
     {
@@ -448,21 +448,20 @@
       "wave": "DirectSoundWaveData_sc88pro_french_horn_60",
       "bank": 1,
       "preset": 60,
-      "tuneCents": -7,
       "gain": 0.95
     },
     {
       "wave": "DirectSoundWaveData_sc88pro_french_horn_72",
       "bank": 1,
       "preset": 60,
-      "tuneCents": -31,
+      "tuneCents": 8,
       "gain": 0.89
     },
     {
       "wave": "DirectSoundWaveData_sd90_classical_oboe",
       "bank": 0,
       "preset": 68,
-      "tuneCents": 5,
+      "tuneCents": -1,
       "gain": 1.2
     },
     {
@@ -477,7 +476,7 @@
       "wave": "DirectSoundWaveData_sc88pro_flute",
       "bank": 0,
       "preset": 73,
-      "tuneCents": 8,
+      "tuneCents": -6,
       "gain": 0.965
     },
     {
@@ -485,7 +484,7 @@
       "bank": 0,
       "preset": 77,
       "transpose": 12,
-      "tuneCents": -11,
+      "tuneCents": -1,
       "gain": 1.16
     },
     {
@@ -493,28 +492,29 @@
       "bank": 0,
       "preset": 77,
       "transpose": 12,
-      "gain": 1.05
+      "gain": 1.05,
+      "tuneCents": -4
     },
     {
       "wave": "DirectSoundWaveData_sd90_classical_whistle",
       "bank": 0,
       "preset": 78,
       "transpose": 24,
-      "tuneCents": -14,
+      "tuneCents": -1,
       "gain": 0.99
     },
     {
       "wave": "DirectSoundWaveData_sc88pro_square_wave",
       "bank": 0,
       "preset": 80,
-      "tuneCents": -1,
+      "tuneCents": -6,
       "gain": 1.08
     },
     {
       "wave": "DirectSoundWaveData_unknown_koto_low",
       "bank": 0,
       "preset": 107,
-      "tuneCents": 2,
+      "tuneCents": 8,
       "gain": 1.34
     },
     {
