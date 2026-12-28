@@ -849,8 +849,37 @@ def run_self_test(sf, orig_text, entries, gba_bins):
         else:
             failures.append((ce["wave"], f"zone HQ introuvable ({ce['bank']}:{ce['preset']})"))
 
+    drum_entries = [e for e in entries if e.get("drum") or "drumKey" in e]
+    drums_ok = 0
+    for de in drum_entries:
+        dk = int(de.get("drumKey", 60))
+        kz = [z for z in (sf_mod.extract_preset_zones(sf, int(de["bank"]), int(de["preset"])) or []) if z["keyLo"] <= dk <= z["keyHi"]]
+        if not kz:
+            failures.append((de["wave"], f"MUTE: aucune zone drum k={dk}"))
+            continue
+        baked = sf_mod.bake_drum_pcm(sf, kz, dk, int(de.get("filterOffset", 0)))
+        if baked is not None:
+            bpcm, bsr, _ = baked
+        else:
+            z0 = select_sf2_zone(sf, int(de["bank"]), int(de["preset"]), dk, 100, True, False)
+            if not z0:
+                failures.append((de["wave"], f"MUTE: zone None k={dk}"))
+                continue
+            bpcm, _, _, bsr = sf_mod.load_zone_pcm(sf, z0)
+        pk_i = max((abs(s) for s in bpcm), default=0) if bpcm else 0
+        pk_db = 20.0 * math.log10(max(pk_i / 32768.0, 1e-9)) if pk_i > 0 else -99.0
+        thresh = pk_i * math.pow(10.0, -30.0 / 20.0)
+        first_idx = next((i for i, s in enumerate(bpcm) if abs(s) >= thresh), -1) if pk_i > 0 else -1
+        first_ms = (first_idx * 1000.0 / bsr) if (first_idx >= 0 and bsr > 0) else 9999.0
+        if pk_db < -25.0:
+            failures.append((de["wave"], f"MUTE: pk={pk_db:+.2f} dB"))
+        elif first_ms > 20.0:
+            failures.append((de["wave"], f"LAG: first_30dB={first_ms:.1f} ms"))
+        else:
+            drums_ok += 1
+
     dt = time.monotonic() - t0
-    print(f"[self-test] {ok}/{len(entries)} DS OK + {cgb_ok}/{len(cgb_entries)} CGB OK (biquad 1:1 actif), {len(failures)} échecs, diff_zero={diff_zero}, {dt:.2f}s")
+    print(f"[self-test] {ok}/{len(entries)} DS OK + {cgb_ok}/{len(cgb_entries)} CGB OK + {drums_ok}/{len(drum_entries)} drums OK (biquad 1:1 actif), {len(failures)} échecs, diff_zero={diff_zero}, {dt:.2f}s")
     for wsym, reason in failures:
         print(f"  FAIL: {wsym}: {reason}")
     return 0 if (not failures and diff_zero) else 1
@@ -1983,7 +2012,112 @@ def _audit_cgb_all(sf, mapping_obj, pcm_cache):
     return results
 
 
-def run_audit(sf, mapping_obj, orig_entries, gba_bins):
+def _audit_drums_all(sf, orig_entries, gba_bins):
+    def rms_db(arr):
+        if not arr:
+            return -99.0
+        return 20.0 * math.log10(max(math.sqrt(sum(x * x for x in arr) / len(arr)), 1e-9))
+
+    def peak_db(arr):
+        if not arr:
+            return -99.0
+        return 20.0 * math.log10(max(max(abs(x) for x in arr), 1e-9))
+
+    # Check ToneData fix flag in sound/voicegroups/*.inc
+    vg_fix = {}
+    vg_dir = REPO_ROOT / "sound" / "voicegroups"
+    if vg_dir.is_dir():
+        for p in vg_dir.glob("*.inc"):
+            for line in p.read_text(encoding="utf-8", errors="ignore").splitlines():
+                if "DirectSoundWaveData_" in line and "voice_directsound" in line:
+                    m = re.search(r"(DirectSoundWaveData_\w+)", line)
+                    if m:
+                        ws = m.group(1)
+                        is_fix = "no_resample" in line
+                        vg_fix.setdefault(ws, set()).add(is_fix)
+
+    n40 = int(SAMPLE_RATE * 0.040)
+    rows = []
+    for e in orig_entries:
+        if not (e.get("drum") or "drumKey" in e):
+            continue
+        w = e["wave"]
+        dk = int(e.get("drumKey", 60))
+        bp = gba_bins.get(w)
+        gain_j = float(e.get("gain", 1.0))
+        kz = [z for z in (sf_mod.extract_preset_zones(sf, int(e["bank"]), int(e["preset"])) or []) if z["keyLo"] <= dk <= z["keyHi"]]
+        if not kz or not bp:
+            rows.append((0, w, dk, gain_j, 0.0, 9999.0, 0.0, -99.0, -99.0, -99.0, "?", "?", ["MUTE"]))
+            continue
+
+        baked = sf_mod.bake_drum_pcm(sf, kz, dk, int(e.get("filterOffset", 0)))
+        if baked is not None:
+            bpcm, bsr, sz = baked
+            z_gain = float(sz.get("gain", 1.0))
+            hq_loop = False
+        else:
+            z0 = select_sf2_zone(sf, int(e["bank"]), int(e["preset"]), dk, 100, True, False)
+            if not z0:
+                rows.append((0, w, dk, gain_j, 0.0, 9999.0, 0.0, -99.0, -99.0, -99.0, "?", "?", ["MUTE"]))
+                continue
+            bpcm, _, _, bsr = sf_mod.load_zone_pcm(sf, z0)
+            z_gain = float(z0.get("gain", 1.0))
+            hq_loop = bool(z0.get("looped", False))
+
+        pk_i = max((abs(s) for s in bpcm), default=0) if bpcm else 0
+        pk_pcm_db = 20.0 * math.log10(max(pk_i / 32768.0, 1e-9)) if pk_i > 0 else -99.0
+        pk_idx = max(range(len(bpcm)), key=lambda i: abs(bpcm[i])) if bpcm else 0
+        pk_ms = (pk_idx * 1000.0 / bsr) if bsr > 0 else 0.0
+        thresh = pk_i * math.pow(10.0, -30.0 / 20.0)
+        first_idx = next((i for i, s in enumerate(bpcm) if abs(s) >= thresh), -1) if pk_i > 0 else -1
+        first_ms = (first_idx * 1000.0 / bsr) if (first_idx >= 0 and bsr > 0) else 9999.0
+
+        gi = read_gba_wave(bp)
+        gba_loop = bool(gi.get("looped", False))
+        a = render_gba(gi, dk, True, max_duration_s=1.25)
+        b100 = render_hq(sf, bp, e, dk, 100, {}, max_duration_s=1.25)
+        b64 = render_hq(sf, bp, e, dk, 64, {}, max_duration_s=1.25)
+        a = a[0] if isinstance(a, tuple) else a
+        b100 = b100[0] if isinstance(b100, tuple) else b100
+        b64 = b64[0] if isinstance(b64, tuple) else b64
+        d_v100 = rms_db(b100) - rms_db(a)
+        d_40ms = rms_db(b100[:n40]) - rms_db(a[:n40])
+        pk_v100 = peak_db(b100)
+
+        fixes = vg_fix.get(w)
+        fix_lbl = "FIX" if (fixes and all(fixes)) else ("NOFIX" if (fixes and not all(fixes)) else "-")
+
+        fl = []
+        if pk_pcm_db < -25.0:
+            fl.append("MUTE")
+        if first_ms > 20.0:
+            fl.append("LAG")
+        if d_v100 < -6.0:
+            fl.append("QUIET")
+        if d_v100 > 5.0:
+            fl.append("LOUD")
+        if fix_lbl == "NOFIX":
+            fl.append("NO_FIX_FLAG")
+        if gba_loop != hq_loop:
+            fl.append("LOOP_DIFF")
+
+        sev = 0 if any(x in fl for x in ("MUTE", "LAG")) else (1 if any(x in fl for x in ("QUIET", "LOUD")) else 2)
+        loop_lbl = f"{'L' if gba_loop else '1'}>{'L' if hq_loop else '1'}"
+        rows.append((sev, w, dk, gain_j, z_gain, first_ms, pk_ms, d_v100, d_40ms, pk_v100, fix_lbl, loop_lbl, fl))
+
+    rows.sort(key=lambda r: (r[0], -abs(r[7])))
+    print(f"=== AUDIT DRUMS ({len(rows)}/20) ===")
+    print("wave | dk | gain_json | z_gain | first30ms | peak_ms | dB_v100 | dB_40ms | pk_v100 | fix | loop | flags")
+    for _, w, dk, gj, zg, fm, pm, dv, d40, pk, fx, lp, fl in rows:
+        fl_s = ",".join(fl) if fl else "OK"
+        print(f"{w:48s} | {dk:2d} | {gj:9.3f} | {zg:6.3f} | {fm:9.1f} | {pm:7.1f} | {dv:+7.2f} | {d40:+7.2f} | {pk:+7.2f} | {fx:5s} | {lp:4s} | {fl_s}")
+    return rows
+
+
+def run_audit(sf, mapping_obj, orig_entries, gba_bins, drums_only=False):
+    if drums_only:
+        _audit_drums_all(sf, orig_entries, gba_bins)
+        return 0
     pcm_cache = {}
     ds_results = []
     for e in orig_entries:
@@ -2033,6 +2167,8 @@ def run_audit(sf, mapping_obj, orig_entries, gba_bins):
             print(f"  {trk:12s} | {vc:8s} | {ws:48s} | NON_AUDIT")
     print("  mus_intro_7  | VOICE 81/84/85 | CGB Square 1/2 -> voir tableau Square ci-dessus")
     print("  mus_intro_8  | VOICE 83/86    | CGB Square 1/2 -> voir tableau Square ci-dessus")
+    print()
+    _audit_drums_all(sf, orig_entries, gba_bins)
     return 0
 
 
@@ -2091,7 +2227,8 @@ def main():
     ap.add_argument("--mapping", default=str(REPO_ROOT / "sound" / "hq_mapping.json"), help="Chemin de hq_mapping.json")
     ap.add_argument("--filter", default="", help="Filtre initial sur le nom de la wave")
     ap.add_argument("--self-test", action="store_true", help="Valide les 71 entrées sans audio ni écriture")
-    ap.add_argument("--audit", action="store_true", help="Audit complet d'accordage/gain/boucle DS + CGB + mus_intro")
+    ap.add_argument("--audit", action="store_true", help="Audit complet d'accordage/gain/boucle DS + CGB + drums + mus_intro")
+    ap.add_argument("--drums-only", action="store_true", help="Avec --audit, n'exécute que la section drums")
     ap.add_argument("--auto-tune-pitch", action="store_true", help="Propose (dry-run) les tuneCents AUTO_PITCH")
     ap.add_argument("--apply", action="store_true", help="Applique réellement --auto-tune-pitch dans hq_mapping.json")
     args = ap.parse_args()
@@ -2111,7 +2248,7 @@ def main():
     if args.self_test:
         return run_self_test(sf, orig_text, orig_entries, gba_bins)
     if args.audit:
-        return run_audit(sf, mapping_obj, orig_entries, gba_bins)
+        return run_audit(sf, mapping_obj, orig_entries, gba_bins, drums_only=args.drums_only)
     if args.auto_tune_pitch:
         return run_auto_tune_pitch(sf, mapping_path, orig_text, orig_entries, gba_bins, apply_changes=args.apply)
 

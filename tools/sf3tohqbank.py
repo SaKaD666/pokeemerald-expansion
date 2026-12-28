@@ -891,6 +891,18 @@ def bake_drum_pcm(sf, resolved_zones, drum_key, filter_offset=0):
     scale = (0.90 / peak) if peak > 1e-4 else 1.0
     pcm_out = [max(-32767, min(32767, int(round(v * scale * 32767.0)))) for v in mix]
 
+    # Build-time sanity guard against silent or delayed drum bakes
+    pk_i = max((abs(s) for s in pcm_out), default=0)
+    pk_db = 20.0 * math.log10(max(pk_i / 32768.0, 1e-9)) if pk_i > 0 else -99.0
+    if pk_i == 0 or pk_db < -25.0:
+        print(f"[WARN] bake_drum_pcm: drumKey={drum_key} peak={pk_db:+.2f} dBFS (< -25 dB)", file=sys.stderr)
+    elif out_srate > 0:
+        thresh = pk_i * math.pow(10.0, -30.0 / 20.0)
+        first_idx = next((i for i, s in enumerate(pcm_out) if abs(s) >= thresh), -1)
+        first_ms = (first_idx * 1000.0 / out_srate) if first_idx >= 0 else 9999.0
+        if first_ms > 20.0:
+            print(f"[WARN] bake_drum_pcm: drumKey={drum_key} first_above_-30dB={first_ms:.1f} ms (> 20 ms)", file=sys.stderr)
+
     synth_zone = {
         "keyLo": drum_key,
         "keyHi": drum_key,
