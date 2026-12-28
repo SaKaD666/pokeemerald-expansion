@@ -784,7 +784,7 @@ def apply_attack_trim(pcm, l_start, l_end, srate, trim_ms):
 
 def apply_loop_seam_xfade(pcm, l_start, l_end):
     """Apply a short linear crossfade at the end of a melodic loop to remove seam clicks."""
-    if l_end <= l_start or l_start < 8 or (l_end - l_start) < 64:
+    if l_end <= l_start or l_start < 8 or (l_end - l_start) < 2048:
         return pcm
     if abs(pcm[l_end - 1] - pcm[l_start]) <= 300:
         return pcm
