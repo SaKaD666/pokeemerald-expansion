@@ -43,25 +43,7 @@ struct HqChannelState
     float prevGainR;
 };
 
-struct CgbHqState
-{
-    const struct HqZoneEntry *zone;
-    const struct HqMapEntry *entry;
-    const u8 *sampleData;
-    double pos;
-    float curGainL;
-    float curGainR;
-    bool8 gainReady;
-};
-
 static struct HqChannelState sHqChans[MAX_SAMPLE_CHANNELS];
-static struct CgbHqState sCgbHqChans[3];
-static u32 sCgbHqLastTrigger[3];
-
-extern struct MusicPlayerInfo gMPlayInfo_BGM;
-extern const u8 gCgb3Vol[];
-extern void cgb_audio_set_hq_mute_mask(u8 mask);
-extern u32 cgb_hq_get_trigger_count(u8 ch);
 
 static inline void ResetHqChan(struct HqChannelState *hqChan)
 {
@@ -380,9 +362,6 @@ extern void CgbSound(void);
 void HqAudio_Init(void)
 {
     memset(sHqChans, 0, sizeof(sHqChans));
-    memset(sCgbHqChans, 0, sizeof(sCgbHqChans));
-    memset(sCgbHqLastTrigger, 0, sizeof(sCgbHqLastTrigger));
-    cgb_audio_set_hq_mute_mask(0);
     HqReverb_Init();
     HqBank_Init();
 }
@@ -390,185 +369,13 @@ void HqAudio_Init(void)
 void HqAudio_Clear(void)
 {
     memset(sHqChans, 0, sizeof(sHqChans));
-    memset(sCgbHqChans, 0, sizeof(sCgbHqChans));
-    memset(sCgbHqLastTrigger, 0, sizeof(sCgbHqLastTrigger));
-    cgb_audio_set_hq_mute_mask(0);
     HqReverb_Clear();
-}
-
-static bool8 IsCgbChanFromBgm(const struct CgbChannel *chan)
-{
-    if (chan == NULL || chan->track == NULL || gMPlayInfo_BGM.tracks == NULL)
-        return FALSE;
-    const struct MusicPlayerTrack *start = gMPlayInfo_BGM.tracks;
-    const struct MusicPlayerTrack *end = start + gMPlayInfo_BGM.trackCount;
-    return (chan->track >= start && chan->track < end);
-}
-
-static const struct HqMapEntry *GetActiveCgbHqEntry(u8 ch, const struct CgbChannel *chan)
-{
-    if (ch >= 3 || chan == NULL)
-        return NULL;
-    if (!(chan->statusFlags & SOUND_CHANNEL_SF_ON))
-        return NULL;
-    if (chan->envelopeVolume == 0)
-        return NULL;
-    if (ch == 0 && (chan->sweep & 0x70u) != 0 && (chan->sweep & 0x07u) != 0)
-        return NULL;
-    if (!IsCgbChanFromBgm(chan))
-        return NULL;
-    return HqBank_LookupCgb(chan->type, chan->wavePointer);
-}
-
-static u8 ComputeCgbHqMuteMask(void)
-{
-    u8 mask = 0;
-    for (u8 ch = 0; ch < 3; ch++)
-    {
-        if (GetActiveCgbHqEntry(ch, &gCgbChans[ch]) != NULL)
-            mask |= (u8)(1u << ch);
-    }
-    return mask;
-}
-
-static float ComputeCgbVolNorm(u8 ch, u8 envVol)
-{
-    if (ch == 2)
-    {
-        u8 nr32 = gCgb3Vol[envVol & 0x0Fu] & 0xE0u;
-        switch (nr32)
-        {
-        case 0x20: return 1.00f;
-        case 0x80: return 0.75f;
-        case 0x40: return 0.50f;
-        case 0x60: return 0.25f;
-        default:   return 0.00f;
-        }
-    }
-    return (float)(envVol & 0x0Fu) / 15.0f;
-}
-
-static void MixCgbHqChannels(float *outBuffer, u16 samplesPerFrame, float sampleRateReciprocal)
-{
-    for (u8 ch = 0; ch < 3; ch++)
-    {
-        const struct CgbChannel *cgb = &gCgbChans[ch];
-        struct CgbHqState *hqChan = &sCgbHqChans[ch];
-        const struct HqMapEntry *entry = GetActiveCgbHqEntry(ch, cgb);
-        if (entry == NULL)
-        {
-            memset(hqChan, 0, sizeof(*hqChan));
-            continue;
-        }
-
-        u32 timer = cgb->frequency & 0x7FFu;
-        if (timer >= 2048u)
-        {
-            memset(hqChan, 0, sizeof(*hqChan));
-            continue;
-        }
-
-        float freqHz = 131072.0f / (float)(2048u - timer);
-        if (!isfinite(freqHz) || freqHz <= 16.0f || freqHz >= 20000.0f)
-        {
-            memset(hqChan, 0, sizeof(*hqChan));
-            continue;
-        }
-
-        float transposeScale = powf(2.0f, (float)entry->transpose / 12.0f);
-        float effFreqHz = freqHz * transposeScale;
-        float ratioFromC4 = effFreqHz / 261.625565f;
-        s32 midiKey = (s32)lroundf(60.0f + 12.0f * log2f(ratioFromC4));
-        if (midiKey < 0)
-            midiKey = 0;
-        else if (midiKey > 127)
-            midiKey = 127;
-
-        u8 vel = cgb->velocity ? cgb->velocity : 100;
-        const struct HqZoneEntry *zone = HqBank_SelectZone(entry->presetIndex, (u8)midiKey, vel);
-        const u8 *pcmBytes = (zone != NULL) ? HqBank_GetSampleData(zone) : NULL;
-        if (zone == NULL || pcmBytes == NULL || zone->lengthFrames == 0)
-        {
-            memset(hqChan, 0, sizeof(*hqChan));
-            continue;
-        }
-
-        u32 trigCount = cgb_hq_get_trigger_count(ch);
-        if (trigCount != sCgbHqLastTrigger[ch] || hqChan->zone != zone)
-        {
-            sCgbHqLastTrigger[ch] = trigCount;
-            memset(hqChan, 0, sizeof(*hqChan));
-            hqChan->zone = zone;
-            hqChan->entry = entry;
-            hqChan->sampleData = pcmBytes;
-            hqChan->pos = 0.0;
-            hqChan->gainReady = FALSE;
-        }
-
-        const bool8 looped = (zone->flags & HQ_ZONE_FLAG_LOOP) && (zone->loopEnd > zone->loopStart) && (zone->loopEnd <= zone->lengthFrames);
-        const u32 endFrame = looped ? zone->loopEnd : zone->lengthFrames;
-        const u32 loopLen = looped ? (zone->loopEnd - zone->loopStart) : 0u;
-        const s16 *pcm = (const s16 *)pcmBytes;
-
-        float volNorm = ComputeCgbVolNorm(ch, cgb->envelopeVolume);
-        float panL = (cgb->pan & (cgb->panMask & 0xF0u)) ? 1.0f : 0.0f;
-        float panR = (cgb->pan & (cgb->panMask & 0x0Fu)) ? 1.0f : 0.0f;
-        float targetL = (panL * volNorm * entry->gain * zone->gain) / 32768.0f;
-        float targetR = (panR * volNorm * entry->gain * zone->gain) / 32768.0f;
-
-        if (!hqChan->gainReady)
-        {
-            hqChan->curGainL = targetL;
-            hqChan->curGainR = targetR;
-            hqChan->gainReady = TRUE;
-        }
-        float invFrames = (samplesPerFrame > 0) ? (1.0f / (float)samplesPerFrame) : 1.0f;
-        float stepGainL = (targetL - hqChan->curGainL) * invFrames;
-        float stepGainR = (targetR - hqChan->curGainR) * invFrames;
-        float gL = hqChan->curGainL;
-        float gR = hqChan->curGainR;
-
-        double step = (double)(zone->pitchScaleAtC4 * ratioFromC4 * sampleRateReciprocal);
-        double pos = hqChan->pos;
-        float *dst = outBuffer;
-
-        for (u16 i = 0; i < samplesPerFrame; i++, dst += 2)
-        {
-            if (pos >= (double)endFrame)
-            {
-                if (looped && loopLen > 0)
-                    pos = (double)zone->loopStart + fmod(pos - (double)zone->loopStart, (double)loopLen);
-                else
-                    break;
-            }
-            u32 idx0 = (u32)pos;
-            float frac = (float)(pos - (double)idx0);
-            u32 idx1 = idx0 + 1u;
-            if (idx1 >= endFrame)
-                idx1 = looped ? zone->loopStart : (endFrame - 1u);
-
-            float s0 = (float)pcm[idx0];
-            float s1 = (float)pcm[idx1];
-            float samp = s0 + (s1 - s0) * frac;
-
-            dst[0] += samp * gL;
-            dst[1] += samp * gR;
-            gL += stepGainL;
-            gR += stepGainR;
-            pos += step;
-        }
-
-        hqChan->pos = pos;
-        hqChan->curGainL = targetL;
-        hqChan->curGainR = targetR;
-    }
 }
 
 void CgbMixerFrame(void)
 {
     struct SoundMixerState *mixer = (struct SoundMixerState *)SOUND_INFO_PTR;
     CgbSound();
-    cgb_audio_set_hq_mute_mask(ComputeCgbHqMuteMask());
     cgb_audio_generate((u16)mixer->samplesPerFrame);
 }
 
@@ -635,7 +442,6 @@ static void SampleMixer(struct SoundMixerState *mixer, u32 scanlineLimit, u16 sa
     }
 
 applyReverb:
-    MixCgbHqChannels(outBuffer, samplesPerFrame, sampleRateReciprocal);
     HqReverb_Process(outBuffer, samplesPerFrame, mixer->reverb);
     mixer->lockStatus = MIXER_UNLOCKED;
 }

@@ -1127,10 +1127,6 @@ void CgbSound(void)
             {
                 channels->statusFlags = SOUND_CHANNEL_SF_ENV_ATTACK;
                 channels->modify = CGB_CHANNEL_MO_PIT | CGB_CHANNEL_MO_VOL;
-                #if defined(PORTABLE) && defined(AUDIO_BACKEND_HQ)
-                extern void cgb_hq_notify_trigger(u8 ch);
-                cgb_hq_notify_trigger((u8)(ch - 1));
-                #endif
                 CgbModVol(channels);
                 switch (ch)
                 {
