@@ -39,6 +39,7 @@ GEN_MOD_ENV_TO_FILTER_FC = 11
 GEN_END_ADDRS_COARSE_OFFSET = 12
 GEN_DECAY_MOD_ENV = 28
 GEN_SUSTAIN_MOD_ENV = 29
+GEN_DECAY_VOL_ENV = 36
 GEN_INSTRUMENT = 41
 GEN_KEY_RANGE = 43
 GEN_VEL_RANGE = 44
@@ -402,6 +403,7 @@ def extract_preset_zones(sf, target_bank, target_preset):
                 "filterQ_cB": q_cb,
                 "modEnvSustain": mod_sus,
                 "modEnvDecayCoeff": mod_dec_coeff,
+                "decayVolEnv": int(eff_ig.get(GEN_DECAY_VOL_ENV, -12000)),
             })
 
     # Collapse redundant velocity-filter layers (e.g. GeneralUser Grand Piano has 49 pbags
@@ -759,6 +761,162 @@ def measure_gba_wave_rms(bin_path, wave_sym, is_drum, force_decay_metric):
     return 0.40 * rms_early + 0.60 * rms_loop
 
 
+def apply_attack_trim(pcm, l_start, l_end, srate, trim_ms):
+    """Trim leading attack milliseconds with a 3 ms linear fade-in anti-click."""
+    if trim_ms <= 0 or not pcm or srate <= 0:
+        return pcm, l_start, l_end
+    trim_n = int(round(srate * trim_ms / 1000.0))
+    if l_end > l_start:
+        trim_n = min(trim_n, max(0, l_start - 64))
+    else:
+        trim_n = min(trim_n, max(0, len(pcm) // 3))
+    if trim_n <= 0:
+        return pcm, l_start, l_end
+    out = list(pcm[trim_n:])
+    if l_end > l_start:
+        l_start -= trim_n
+        l_end -= trim_n
+    fade_n = min(len(out), max(1, int(round(srate * 0.003))))
+    for i in range(fade_n):
+        out[i] = int(round(out[i] * (i / float(fade_n))))
+    return out, l_start, l_end
+
+
+def bake_drum_pcm(sf, resolved_zones, drum_key, filter_offset=0):
+    """Bake multi-layer and/or looped SF2 drum zones at drum_key into a single one-shot PCM16 buffer.
+    Returns (pcm, out_srate, synth_zone) for composite/looped drums, or None for simple single one-shot drums.
+    """
+    key_zones = [z for z in resolved_zones if z["keyLo"] <= drum_key <= z["keyHi"]]
+    if not key_zones:
+        return None
+    active = [z for z in key_zones if z["velLo"] <= 112 <= z["velHi"]]
+    if not active:
+        max_vhi = max(z["velHi"] for z in key_zones)
+        active = [z for z in key_zones if z["velHi"] == max_vhi]
+
+    if len(active) == 1 and not active[0]["looped"]:
+        return None
+
+    loaded = []
+    out_srate = 44100
+    max_len_s = 0.35
+    for z in active:
+        pcm, ls, le, srate = load_zone_pcm(sf, z)
+        if not pcm:
+            continue
+        out_srate = max(out_srate, int(srate))
+        play_rate = float(srate) * math.pow(2.0, (drum_key - z["rootKey"] + z.get("totalTuneCents", 0) / 100.0) / 12.0)
+        if z["looped"] and le > ls:
+            dve = int(z.get("decayVolEnv", -12000))
+            if dve <= -11000:
+                tau_s = 0.45
+                dur_s = 1.40
+            else:
+                t_decay = math.pow(2.0, dve / 1200.0)
+                tau_s = max(0.08, t_decay / 11.05)
+                dur_s = max(0.35, min(2.20, t_decay))
+        else:
+            tau_s = 0.0
+            dur_s = len(pcm) / max(1.0, play_rate)
+        max_len_s = max(max_len_s, min(2.20, dur_s))
+        loaded.append((z, pcm, ls, le, srate, play_rate, tau_s, dur_s))
+
+    if not loaded:
+        return None
+
+    out_len = max(64, int(round(max_len_s * out_srate)))
+    mix = [0.0] * out_len
+    inv32k = 1.0 / 32768.0
+
+    for z, pcm, ls, le, srate, play_rate, tau_s, dur_s in loaded:
+        looped = z["looped"] and (le > ls)
+        lframes = len(pcm)
+        loop_len = (le - ls) if looped else 0
+        step = max(0.02, play_rate / float(out_srate))
+        n_layer = min(out_len, max(1, int(round(dur_s * out_srate))))
+        g = float(z.get("gain", 1.0))
+
+        fc = max(1500.0, min(13500.0, float(z.get("filterFcCents", 13500)) + float(filter_offset)))
+        qcb = float(z.get("filterQ_cB", 0))
+        use_flt = (fc < 13200.0 or qcb > 0.0)
+        if use_flt:
+            fc_hz = min(0.45 * out_srate, 8.176 * math.pow(2.0, fc / 1200.0))
+            w0 = 6.283185307 * fc_hz / float(out_srate)
+            cw = math.cos(w0)
+            sw = math.sin(w0)
+            qlin = 0.70710678 * math.pow(10.0, qcb / 200.0)
+            alpha = sw / (2.0 * qlin)
+            inva0 = 1.0 / (1.0 + alpha)
+            b0 = (1.0 - cw) * 0.5 * inva0
+            b1 = (1.0 - cw) * inva0
+            b2 = b0
+            a1 = (-2.0 * cw) * inva0
+            a2 = (1.0 - alpha) * inva0
+            z1 = 0.0
+            z2 = 0.0
+
+        fade_n = min(n_layer, int(0.04 * out_srate)) if looped else 0
+        fade_start = n_layer - fade_n
+        inv_tau = (1.0 / (tau_s * out_srate)) if (looped and tau_s > 0.0) else 0.0
+
+        pos = 0.0
+        for i in range(n_layer):
+            idx = int(pos)
+            if looped and idx >= le:
+                idx = ls + ((idx - ls) % loop_len)
+            elif idx >= lframes:
+                break
+            frac = pos - idx
+            nidx = idx + 1
+            if looped and nidx >= le:
+                nidx = ls
+            elif nidx >= lframes:
+                nidx = idx
+            x = (pcm[idx] + (pcm[nidx] - pcm[idx]) * frac) * inv32k
+            if use_flt:
+                y = b0 * x + z1
+                z1 = b1 * x - a1 * y + z2
+                z2 = b2 * x - a2 * y
+                x = y
+            env = g
+            if looped:
+                if inv_tau > 0.0:
+                    env *= math.exp(-i * inv_tau)
+                if fade_n > 0 and i >= fade_start:
+                    env *= (n_layer - i) / float(fade_n)
+            mix[i] += x * env
+            pos += step
+
+    peak = max((abs(v) for v in mix), default=0.0)
+    scale = (0.90 / peak) if peak > 1e-4 else 1.0
+    pcm_out = [max(-32767, min(32767, int(round(v * scale * 32767.0)))) for v in mix]
+
+    synth_zone = {
+        "keyLo": drum_key,
+        "keyHi": drum_key,
+        "velLo": 0,
+        "velHi": 127,
+        "sampleId": -1,
+        "rootKey": drum_key,
+        "totalTuneCents": 0,
+        "looped": False,
+        "gain": 1.0,
+        "startOff": 0,
+        "endOff": 0,
+        "loopStartOff": 0,
+        "loopEndOff": 0,
+        "filterFcCents": 13500,
+        "filterModCents": 0,
+        "filterVelCents": 0,
+        "filterVelNeg": False,
+        "filterQ_cB": 0,
+        "modEnvSustain": 0,
+        "modEnvDecayCoeff": 0.0,
+        "decayVolEnv": -12000,
+    }
+    return pcm_out, out_srate, synth_zone
+
+
 def compile_bank(sf_path, mapping_path, out_dir):
     os.makedirs(out_dir, exist_ok=True)
     sf = parse_soundfont(sf_path)
@@ -790,24 +948,34 @@ def compile_bank(sf_path, mapping_path, out_dir):
         prefer_loop = bool(item.get("preferLoop", not is_drum))
         gain_trim = float(item.get("gain", 1.0))
         transpose = int(item.get("transpose", 0))
+        tune_cents = int(item.get("tuneCents", 0))
+        filter_offset = int(item.get("filterOffset", 0))
+        attack_trim_ms = max(0, int(item.get("attackTrimMs", 0)))
         pitch_scale = math.pow(2.0, float(transpose) / 12.0)
 
-        pkey = (bank, preset, drum_key if is_drum else -1, 1 if prefer_loop else 0)
+        pkey = (bank, preset, drum_key if is_drum else -1, 1 if prefer_loop else 0, tune_cents, filter_offset, attack_trim_ms)
         if pkey not in preset_key_to_idx:
             resolved = extract_preset_zones(sf, bank, preset)
             if not resolved:
                 skipped.append((wave_sym, f"{bank}:{preset} not found"))
                 continue
 
+            drum_baked = None
             if is_drum:
                 resolved = [z for z in resolved if z["keyLo"] <= drum_key <= z["keyHi"]]
                 if not resolved:
                     skipped.append((wave_sym, f"{bank}:{preset} key {drum_key} not found"))
                     continue
-                # Pick loudest primary zone for this drum key and NEVER loop drums in M4A
-                best_drum = dict(resolved[0])
-                best_drum["looped"] = False
-                resolved = [best_drum]
+                drum_baked = bake_drum_pcm(sf, resolved, drum_key, filter_offset=filter_offset)
+                if drum_baked is not None:
+                    b_pcm, b_srate, b_zone = drum_baked
+                    resolved = [b_zone]
+                else:
+                    # Single non-looped drum zone: keep exact existing behavior
+                    active_d = [z for z in resolved if z["velLo"] <= 112 <= z["velHi"]]
+                    best_drum = dict(active_d[0] if active_d else resolved[0])
+                    best_drum["looped"] = False
+                    resolved = [best_drum]
             elif prefer_loop:
                 # If a melodic preset has looped sustained zones, prioritize them ahead of
                 # one-shot click/attack layers (e.g. Percussive Organ click vs sustained body).
@@ -823,24 +991,43 @@ def compile_bank(sf_path, mapping_path, out_dir):
             zone_start = len(zones)
             decay_votes = 0
             for z in resolved:
-                cache_key = (
-                    z["sampleId"], z["startOff"], z["endOff"],
-                    z["loopStartOff"], z["loopEndOff"], z["looped"],
-                )
-                if cache_key not in sample_cache:
-                    pcm, l_start, l_end, srate = load_zone_pcm(sf, z)
-                    if len(pcm) == 0:
-                        continue
-                    # 4-byte align each sample blob
+                if drum_baked is not None:
+                    pcm, srate = drum_baked[0], drum_baked[1]
+                    l_start = l_end = 0
+                    if attack_trim_ms > 0:
+                        pcm, l_start, l_end = apply_attack_trim(pcm, l_start, l_end, srate, attack_trim_ms)
                     while len(sample_blob) & 3:
                         sample_blob.append(0)
                     s_off = len(sample_blob)
                     enc = struct.pack(f"<{len(pcm)}h", *pcm)
                     sample_blob.extend(enc)
                     s_bytes = len(enc)
-                    sample_cache[cache_key] = (s_off, s_bytes, len(pcm), l_start, l_end, srate, pcm)
+                    length_frames = len(pcm)
+                else:
+                    cache_key = (
+                        z["sampleId"], z["startOff"], z["endOff"],
+                        z["loopStartOff"], z["loopEndOff"], z["looped"],
+                        attack_trim_ms,
+                    )
+                    if cache_key not in sample_cache:
+                        pcm, l_start, l_end, srate = load_zone_pcm(sf, z)
+                        if len(pcm) == 0:
+                            continue
+                        if attack_trim_ms > 0:
+                            pcm, l_start, l_end = apply_attack_trim(pcm, l_start, l_end, srate, attack_trim_ms)
+                        # 4-byte align each sample blob
+                        while len(sample_blob) & 3:
+                            sample_blob.append(0)
+                        s_off = len(sample_blob)
+                        enc = struct.pack(f"<{len(pcm)}h", *pcm)
+                        sample_blob.extend(enc)
+                        s_bytes = len(enc)
+                        sample_cache[cache_key] = (s_off, s_bytes, len(pcm), l_start, l_end, srate, pcm)
 
-                s_off, s_bytes, length_frames, l_start, l_end, srate, pcm = sample_cache[cache_key]
+                    s_off, s_bytes, length_frames, l_start, l_end, srate, pcm = sample_cache[cache_key]
+                if filter_offset != 0:
+                    eff_fc = max(1500, min(13500, z["filterFcCents"] + filter_offset))
+                    z = dict(z, filterFcCents=eff_fc)
                 norm_gain, z_decay = compute_postfilter_zone_gain(pcm, l_start, l_end, srate, z, is_drum, drum_key)
                 if z_decay:
                     decay_votes += 1
@@ -856,7 +1043,7 @@ def compile_bank(sf_path, mapping_path, out_dir):
                 # For melodic presets: step at C4 (MIDI 60).
                 # For drum presets: step at drumKey (so ratioFromC4=1 plays exact drumKey pitch).
                 ref_key = drum_key if is_drum else 60
-                pitch_at_ref = float(srate) * math.pow(2.0, (ref_key - z["rootKey"] + z["totalTuneCents"] / 100.0) / 12.0)
+                pitch_at_ref = float(srate) * math.pow(2.0, (ref_key - z["rootKey"] + (z["totalTuneCents"] + tune_cents) / 100.0) / 12.0)
 
                 zones.append({
                     "keyLo": z["keyLo"],
@@ -918,6 +1105,100 @@ def compile_bank(sf_path, mapping_path, out_dir):
         auto_parity = max(0.35, min(2.60, ref_gba_rms / HQ_REF_RMS))
         final_entry_gain = gain_trim * auto_parity
         c_map_rows.append((wave_sym, pidx, mflags, drum_key, transpose, final_entry_gain, pitch_scale))
+
+    # Optional CGB/PSG pure-wave SF2 presets (Option 2: 1:80, 1:81, 8:80)
+    cgb_cfg = mapping.get("cgbPresets") or {}
+    cgb_square_row = (0, 0.0, 0)
+    cgb_wave_default_row = (0, 0.0, 0)
+    cgb_wave_rows = []
+
+    def ensure_cgb_preset(spec, label):
+        if not spec:
+            return None
+        b = int(spec["bank"])
+        p = int(spec["preset"])
+        g = float(spec.get("gain", 0.5))
+        tr = int(spec.get("transpose", 0))
+        tc = int(spec.get("tuneCents", 0))
+        fo = int(spec.get("filterOffset", 0))
+        atm = int(spec.get("attackTrimMs", 0))
+        pref_loop = bool(spec.get("preferLoop", True))
+        pkey_cgb = (b, p, False, 0, pref_loop, tc, fo, atm)
+        if pkey_cgb not in preset_key_to_idx:
+            reuse = next(
+                (idx for k, idx in preset_key_to_idx.items()
+                 if k[0] == b and k[1] == p and not k[2] and k[4] == pref_loop and k[5] == tc and k[6] == fo and k[7] == atm),
+                None,
+            )
+            if reuse is not None:
+                return (reuse, g, tr)
+            resolved_cgb = extract_preset_zones(sf, b, p)
+            if not resolved_cgb:
+                skipped.append((label, f"preset {b}:{p} not found or empty"))
+                return None
+            if pref_loop:
+                if any(z["looped"] for z in resolved_cgb):
+                    resolved_cgb = sorted(
+                        resolved_cgb,
+                        key=lambda z: (0 if z["looped"] else 1, -round(z["gain"], 3), z["keyHi"] - z["keyLo"], -z["velHi"]),
+                    )
+            else:
+                resolved_cgb = [dict(z, looped=False) for z in resolved_cgb]
+            z_start = len(zones)
+            for z in resolved_cgb:
+                ck = (z["sampleId"], z["startOff"], z["endOff"], z["loopStartOff"], z["loopEndOff"], z["looped"], atm)
+                if ck not in sample_cache:
+                    pcm, l_start, l_end, srate = load_zone_pcm(sf, z)
+                    if len(pcm) == 0:
+                        continue
+                    if atm > 0:
+                        pcm, l_start, l_end = apply_attack_trim(pcm, l_start, l_end, srate, atm)
+                    while len(sample_blob) & 3:
+                        sample_blob.append(0)
+                    s_off = len(sample_blob)
+                    enc = struct.pack(f"<{len(pcm)}h", *pcm)
+                    sample_blob.extend(enc)
+                    sample_cache[ck] = (s_off, len(enc), len(pcm), l_start, l_end, srate, pcm)
+                s_off, s_bytes, length_frames, l_start, l_end, srate, pcm = sample_cache[ck]
+                if fo != 0:
+                    eff_fc = max(1500, min(13500, z["filterFcCents"] + fo))
+                    z = dict(z, filterFcCents=eff_fc)
+                norm_gain, _ = compute_postfilter_zone_gain(pcm, l_start, l_end, srate, z, False, 0)
+                flags = HQ_ZONE_FLAG_LOOP if l_end > l_start else 0
+                if z["filterFcCents"] < 13200 or z["filterQ_cB"] > 0 or z["filterVelCents"] != 0:
+                    flags |= HQ_ZONE_FLAG_FILTER
+                if z["filterVelNeg"]:
+                    flags |= HQ_ZONE_FLAG_FILTER_VEL_NEG
+                pitch_at_ref = float(srate) * math.pow(2.0, (60 - z["rootKey"] + (z["totalTuneCents"] + tc) / 100.0) / 12.0)
+                zones.append({
+                    "keyLo": z["keyLo"], "keyHi": z["keyHi"],
+                    "velLo": z["velLo"], "velHi": z["velHi"],
+                    "flags": flags, "rootKey": z["rootKey"],
+                    "sampleOffset": s_off, "sampleBytes": s_bytes,
+                    "lengthFrames": length_frames, "loopStart": l_start, "loopEnd": l_end,
+                    "pitchScaleAtC4": pitch_at_ref, "gain": norm_gain,
+                    "filterFcCents": z["filterFcCents"], "filterModCents": z["filterModCents"],
+                    "filterVelCents": z["filterVelCents"], "filterQ_cB": z["filterQ_cB"],
+                    "modEnvSustain": z["modEnvSustain"], "modEnvDecayCoeff": z["modEnvDecayCoeff"],
+                })
+            if len(zones) == z_start:
+                skipped.append((label, f"preset {b}:{p} had 0 valid samples"))
+                return None
+            pidx_cgb = len(presets)
+            preset_key_to_idx[pkey_cgb] = pidx_cgb
+            presets.append((z_start, len(zones) - z_start))
+        return (preset_key_to_idx[pkey_cgb], g, tr)
+
+    sq_res = ensure_cgb_preset(cgb_cfg.get("square"), "cgbPresets.square")
+    if sq_res is not None:
+        cgb_square_row = sq_res
+    wv_res = ensure_cgb_preset(cgb_cfg.get("waveDefault"), "cgbPresets.waveDefault")
+    if wv_res is not None:
+        cgb_wave_default_row = wv_res
+    for wsym, wspec in (cgb_cfg.get("waveOverrides") or {}).items():
+        res = ensure_cgb_preset(wspec, f"cgbPresets.waveOverrides.{wsym}")
+        if res is not None:
+            cgb_wave_rows.append((wsym, res[0], res[1], res[2]))
 
     # Build hq_bank.bin
     header_size = 32
@@ -997,6 +1278,20 @@ def compile_bank(sf_path, mapping_path, out_dir):
             f.write("    { NULL, 0u, 0u, 0u, 0, 1.0f, 1.0f },\n")
         f.write("};\n\n")
         f.write(f"const u32 gHqBankMapCount = {len(c_map_rows)}u;\n\n")
+        for wsym, _, _, _ in cgb_wave_rows:
+            if wsym not in declared:
+                f.write(f"extern const struct WaveData {wsym};\n")
+                declared.add(wsym)
+        f.write(
+            f"const struct HqMapEntry gHqCgbSquare = {{ NULL, {cgb_square_row[0]}u, 0u, 0u, {cgb_square_row[2]}, {cgb_square_row[1]:.4f}f, 1.0f }};\n"
+            f"const struct HqMapEntry gHqCgbWaveDefault = {{ NULL, {cgb_wave_default_row[0]}u, 0u, 0u, {cgb_wave_default_row[2]}, {cgb_wave_default_row[1]:.4f}f, 1.0f }};\n"
+            "const struct HqMapEntry gHqCgbWaveMap[] = {\n"
+        )
+        for wsym, pidx_w, gw, tr_w in cgb_wave_rows:
+            f.write(f"    {{ &{wsym}, {pidx_w}u, 0u, 0u, {tr_w}, {gw:.4f}f, 1.0f }},\n")
+        if not cgb_wave_rows:
+            f.write("    { NULL, 0u, 0u, 0u, 0, 0.0f, 1.0f },\n")
+        f.write(f"}};\nconst u32 gHqCgbWaveMapCount = {len(cgb_wave_rows)}u;\n\n")
         f.write("#endif // defined(PORTABLE) && defined(AUDIO_BACKEND_HQ)\n")
 
     print(

@@ -4,6 +4,7 @@
 #include "gba/types.h"
 #include "gba/m4a_internal.h"
 #include <stddef.h>
+#include <math.h>
 #include "platform.h"
 
 #ifdef VER_64BIT
@@ -775,6 +776,8 @@ void MP2K_event_mod(struct MP2KPlayerState *unused, struct MP2KTrack *track) {
 #ifdef PORTABLE
 static inline float SoftClipAudio(float x)
 {
+    if (!isfinite(x))
+        return 0.0f;
     const float knee = 0.85f;
     const float ax = x < 0.0f ? -x : x;
     if (ax <= knee)

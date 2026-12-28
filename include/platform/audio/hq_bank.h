@@ -78,6 +78,7 @@ _Static_assert(sizeof(struct HqZoneEntry) == 52, "HqZoneEntry binary layout mism
 void HqBank_Init(void);
 void HqBank_InitFromMemory(const u8 *bankData, u32 bankSize, const struct HqMapEntry *map, u32 mapCount);
 const struct HqMapEntry *HqBank_LookupWave(const struct WaveData *wav);
+const struct HqMapEntry *HqBank_LookupCgb(u8 cgbType, const void *wavePtr);
 const struct HqZoneEntry *HqBank_SelectZone(u16 presetIndex, u8 key, u8 velocity);
 const u8 *HqBank_GetSampleData(const struct HqZoneEntry *zone);
 

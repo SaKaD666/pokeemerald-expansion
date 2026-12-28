@@ -9,6 +9,10 @@ extern const u8 gHqBankData[];
 extern const u8 gHqBankDataEnd[];
 extern const struct HqMapEntry gHqBankMap[];
 extern const u32 gHqBankMapCount;
+extern const struct HqMapEntry gHqCgbSquare;
+extern const struct HqMapEntry gHqCgbWaveDefault;
+extern const struct HqMapEntry gHqCgbWaveMap[];
+extern const u32 gHqCgbWaveMapCount;
 #endif
 
 #define HQ_WAVE_HASH_SIZE 512u
@@ -110,6 +114,40 @@ const struct HqMapEntry *HqBank_LookupWave(const struct WaveData *wav)
         if (entry->wav == wav)
             return entry;
     }
+    return NULL;
+}
+
+const struct HqMapEntry *HqBank_LookupCgb(u8 cgbType, const void *wavePtr)
+{
+#ifdef HQ_BANK_EMBEDDED
+    if (!sBankReady)
+        return NULL;
+    const u8 baseType = cgbType & 0x07u;
+    if (baseType == 1 || baseType == 2)
+    {
+        if (gHqCgbSquare.presetIndex < sBankHeader->numPresets && gHqCgbSquare.gain > 0.0f)
+            return &gHqCgbSquare;
+        return NULL;
+    }
+    if (baseType == 3)
+    {
+        if (wavePtr != NULL)
+        {
+            for (u32 i = 0; i < gHqCgbWaveMapCount; i++)
+            {
+                if (gHqCgbWaveMap[i].wav == (const struct WaveData *)wavePtr
+                    && gHqCgbWaveMap[i].presetIndex < sBankHeader->numPresets)
+                    return &gHqCgbWaveMap[i];
+            }
+        }
+        if (gHqCgbWaveDefault.presetIndex < sBankHeader->numPresets && gHqCgbWaveDefault.gain > 0.0f)
+            return &gHqCgbWaveDefault;
+        return NULL;
+    }
+#else
+    (void)cgbType;
+    (void)wavePtr;
+#endif
     return NULL;
 }
 

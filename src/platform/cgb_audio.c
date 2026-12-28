@@ -18,6 +18,21 @@ float ch4Samples;
 #define HQ_CGB_LP_ALPHA 0.69f
 static float sCgbLpL;
 static float sCgbLpR;
+static u8 sHqMuteMask;
+static u32 sCgbHqTriggers[4];
+
+void cgb_audio_set_hq_mute_mask(u8 mask){
+    sHqMuteMask = mask;
+}
+
+void cgb_hq_notify_trigger(u8 ch){
+    if (ch < 4)
+        sCgbHqTriggers[ch]++;
+}
+
+u32 cgb_hq_get_trigger_count(u8 ch){
+    return (ch < 4) ? sCgbHqTriggers[ch] : 0;
+}
 #endif
 
 void cgb_audio_init(u32 rate){
@@ -218,15 +233,27 @@ void cgb_audio_generate(u16 samplesPerFrame){
         float outputL = 0;
         float outputR = 0;
         if(REG_NR52 & 0x80){
+#ifdef AUDIO_BACKEND_HQ
+            if(!(sHqMuteMask & 0x01) && (gb.DAC[0]) && (REG_NR52 & 0x01)){
+#else
             if((gb.DAC[0]) && (REG_NR52 & 0x01)){
+#endif
                 if(REG_NR51 & 0x10) outputL += gb.Vol[0] * PU1Table[(int)(soundChannelPos[0])] / 15.0f;
                 if(REG_NR51 & 0x01) outputR += gb.Vol[0] * PU1Table[(int)(soundChannelPos[0])] / 15.0f;
             }
+#ifdef AUDIO_BACKEND_HQ
+            if(!(sHqMuteMask & 0x02) && (gb.DAC[1]) && (REG_NR52 & 0x02)){
+#else
             if((gb.DAC[1]) && (REG_NR52 & 0x02)){
+#endif
                 if(REG_NR51 & 0x20) outputL += gb.Vol[1] * PU2Table[(int)(soundChannelPos[1])] / 15.0f;
                 if(REG_NR51 & 0x02) outputR += gb.Vol[1] * PU2Table[(int)(soundChannelPos[1])] / 15.0f;
             }
+#ifdef AUDIO_BACKEND_HQ
+            if(!(sHqMuteMask & 0x04) && (gb.DAC[2] || (REG_NR30 & 0x80)) && (REG_NR52 & 0x04)){
+#else
             if((REG_NR30 & 0x80) && (REG_NR52 & 0x04)){
+#endif
                 if(REG_NR51 & 0x40) outputL += gb.Vol[2] * gb.WAVRAM[(int)(soundChannelPos[2])] / 4.0f;
                 if(REG_NR51 & 0x04) outputR += gb.Vol[2] * gb.WAVRAM[(int)(soundChannelPos[2])] / 4.0f;
             }

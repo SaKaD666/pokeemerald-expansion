@@ -731,7 +731,7 @@ endif
 endif
 
 ifeq ($(PORTABLE),1)
-$(C_BUILDDIR)/m4a.o $(C_BUILDDIR)/music_player.o $(C_BUILDDIR)/pokedex_cry_screen.o $(C_BUILDDIR)/sound_mixer.o: $(AUDIO_STAMP)
+$(C_BUILDDIR)/m4a.o $(C_BUILDDIR)/main.o $(C_BUILDDIR)/music_player.o $(C_BUILDDIR)/pokedex_cry_screen.o $(C_BUILDDIR)/sound_mixer.o: $(AUDIO_STAMP)
 endif
 
 ifeq ($(PORTABLE)-$(VIDEO_BACKEND),1-VULKAN)
