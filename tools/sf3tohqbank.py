@@ -861,10 +861,10 @@ def bake_drum_pcm(sf, resolved_zones, drum_key, filter_offset=0):
 
         pos = 0.0
         for i in range(n_layer):
+            if looped and pos >= le:
+                pos = ls + ((pos - ls) % loop_len)
             idx = int(pos)
-            if looped and idx >= le:
-                idx = ls + ((idx - ls) % loop_len)
-            elif idx >= lframes:
+            if idx >= lframes:
                 break
             frac = pos - idx
             nidx = idx + 1
