@@ -1,88 +1,696 @@
 {
   "comment": "Mapping DirectSoundWaveData_* (Pokemon Emerald / FRLG) -> GM/GS SoundFont presets (GeneralUser-GS compatible). Per-zone post-filter RMS and per-wave GBA .bin RMS parity are automatically calibrated by tools/sf3tohqbank.py; 'gain' here is a 1.0-centered fine trim.",
+  "cgbPresets": {
+    "square": {
+      "bank": 1,
+      "preset": 80,
+      "gain": 0.75
+    },
+    "waveDefault": {
+      "bank": 1,
+      "preset": 81,
+      "gain": 0.45
+    },
+    "waveOverrides": {
+      "ProgrammableWaveData_1": {
+        "bank": 8,
+        "preset": 80,
+        "gain": 0.53,
+        "transpose": 0
+      },
+      "ProgrammableWaveData_2": {
+        "bank": 8,
+        "preset": 80,
+        "gain": 0.53,
+        "transpose": 0
+      },
+      "ProgrammableWaveData_3": {
+        "bank": 1,
+        "preset": 81,
+        "gain": 0.45,
+        "transpose": 0
+      },
+      "ProgrammableWaveData_4": {
+        "bank": 1,
+        "preset": 81,
+        "gain": 0.45,
+        "transpose": 0
+      },
+      "ProgrammableWaveData_5": {
+        "bank": 1,
+        "preset": 81,
+        "gain": 0.45,
+        "transpose": 0
+      },
+      "ProgrammableWaveData_6": {
+        "bank": 1,
+        "preset": 80,
+        "gain": 0.65,
+        "transpose": 0
+      },
+      "ProgrammableWaveData_7": {
+        "bank": 1,
+        "preset": 80,
+        "gain": 0.65,
+        "transpose": 0
+      },
+      "ProgrammableWaveData_8": {
+        "bank": 1,
+        "preset": 80,
+        "gain": 0.65,
+        "transpose": -12
+      },
+      "ProgrammableWaveData_9": {
+        "bank": 1,
+        "preset": 81,
+        "gain": 0.45,
+        "transpose": 0
+      },
+      "ProgrammableWaveData_10": {
+        "bank": 1,
+        "preset": 81,
+        "gain": 0.45,
+        "transpose": 0
+      },
+      "ProgrammableWaveData_11": {
+        "bank": 1,
+        "preset": 81,
+        "gain": 0.45,
+        "transpose": 0
+      },
+      "ProgrammableWaveData_12": {
+        "bank": 1,
+        "preset": 81,
+        "gain": 0.45,
+        "transpose": 0
+      },
+      "ProgrammableWaveData_13": {
+        "bank": 1,
+        "preset": 81,
+        "gain": 0.45,
+        "transpose": 0
+      },
+      "ProgrammableWaveData_14": {
+        "bank": 8,
+        "preset": 80,
+        "gain": 0.53,
+        "transpose": 0
+      },
+      "ProgrammableWaveData_15": {
+        "bank": 8,
+        "preset": 80,
+        "gain": 0.53,
+        "transpose": -12
+      },
+      "ProgrammableWaveData_16": {
+        "bank": 8,
+        "preset": 80,
+        "gain": 0.53,
+        "transpose": 0
+      },
+      "ProgrammableWaveData_17": {
+        "bank": 1,
+        "preset": 81,
+        "gain": 0.45,
+        "transpose": 0
+      },
+      "ProgrammableWaveData_18": {
+        "bank": 1,
+        "preset": 81,
+        "gain": 0.45,
+        "transpose": 0
+      },
+      "ProgrammableWaveData_19": {
+        "bank": 1,
+        "preset": 81,
+        "gain": 0.45,
+        "transpose": 0
+      },
+      "ProgrammableWaveData_20": {
+        "bank": 1,
+        "preset": 81,
+        "gain": 0.45,
+        "transpose": 0
+      },
+      "ProgrammableWaveData_21": {
+        "bank": 1,
+        "preset": 81,
+        "gain": 0.45,
+        "transpose": 0
+      },
+      "ProgrammableWaveData_22": {
+        "bank": 1,
+        "preset": 81,
+        "gain": 0.45,
+        "transpose": 0
+      },
+      "ProgrammableWaveData_23": {
+        "bank": 1,
+        "preset": 81,
+        "gain": 0.45,
+        "transpose": 0
+      },
+      "ProgrammableWaveData_24": {
+        "bank": 1,
+        "preset": 81,
+        "gain": 0.45,
+        "transpose": 0
+      },
+      "ProgrammableWaveData_25": {
+        "bank": 1,
+        "preset": 81,
+        "gain": 0.45,
+        "transpose": 0
+      }
+    }
+  },
   "instruments": [
-    { "wave": "DirectSoundWaveData_sc88pro_piano1_48", "bank": 0, "preset": 0, "gain": 1.0 },
-    { "wave": "DirectSoundWaveData_sc88pro_piano1_60", "bank": 0, "preset": 0, "gain": 1.0 },
-    { "wave": "DirectSoundWaveData_sc88pro_piano1_72", "bank": 0, "preset": 0, "gain": 1.0 },
-    { "wave": "DirectSoundWaveData_sc88pro_piano1_84", "bank": 0, "preset": 0, "gain": 1.0 },
-    { "wave": "DirectSoundWaveData_steinway_b_piano", "bank": 0, "preset": 1, "transpose": -12, "gain": 1.0 },
-
-    { "wave": "DirectSoundWaveData_sd90_classical_detuned_ep1_low", "bank": 8, "preset": 4, "gain": 1.0 },
-    { "wave": "DirectSoundWaveData_sd90_classical_detuned_ep1_high", "bank": 8, "preset": 4, "transpose": 12, "gain": 1.0 },
-
-    { "wave": "DirectSoundWaveData_sc88pro_glockenspiel", "bank": 0, "preset": 9, "gain": 1.0 },
-    { "wave": "DirectSoundWaveData_sc88pro_xylophone", "bank": 0, "preset": 13, "preferLoop": false, "gain": 1.0 },
-    { "wave": "DirectSoundWaveData_sc88pro_tubular_bell", "bank": 0, "preset": 14, "gain": 1.0 },
-
-    { "wave": "DirectSoundWaveData_sc88pro_organ2", "bank": 0, "preset": 16, "gain": 1.0 },
-    { "wave": "DirectSoundWaveData_sc88pro_church_organ3_low", "bank": 0, "preset": 19, "gain": 1.0 },
-    { "wave": "DirectSoundWaveData_sc88pro_church_organ3_high", "bank": 0, "preset": 19, "gain": 1.0 },
-    { "wave": "DirectSoundWaveData_sc88pro_accordion", "bank": 0, "preset": 21, "gain": 1.0 },
-
-    { "wave": "DirectSoundWaveData_sc88pro_nylon_str_guitar", "bank": 0, "preset": 24, "gain": 1.0 },
-    { "wave": "DirectSoundWaveData_sd90_classical_overdrive_guitar", "bank": 0, "preset": 29, "gain": 1.0 },
-    { "wave": "DirectSoundWaveData_sd90_classical_distortion_guitar_low", "bank": 0, "preset": 30, "transpose": -12, "gain": 1.0 },
-    { "wave": "DirectSoundWaveData_sd90_classical_distortion_guitar_high", "bank": 0, "preset": 30, "gain": 1.0 },
-    { "wave": "DirectSoundWaveData_sd90_special_scream_drive", "bank": 0, "preset": 30, "transpose": 36, "gain": 1.0 },
-
-    { "wave": "DirectSoundWaveData_sc88pro_fingered_bass", "bank": 0, "preset": 33, "gain": 1.0 },
-    { "wave": "DirectSoundWaveData_sc88pro_fretless_bass", "bank": 0, "preset": 35, "gain": 1.0 },
-    { "wave": "DirectSoundWaveData_sc88pro_slap_bass", "bank": 0, "preset": 36, "gain": 1.0 },
-    { "wave": "DirectSoundWaveData_unused_sc88pro_unison_slap", "bank": 0, "preset": 37, "transpose": -24, "gain": 1.0 },
-    { "wave": "DirectSoundWaveData_sc88pro_synth_bass", "bank": 0, "preset": 38, "gain": 1.0 },
-    { "wave": "DirectSoundWaveData_trinity_30303_mega_bass", "bank": 1, "preset": 38, "transpose": -12, "gain": 1.0 },
-
-    { "wave": "DirectSoundWaveData_sc88pro_pizzicato_strings", "bank": 0, "preset": 45, "preferLoop": false, "gain": 1.0 },
-    { "wave": "DirectSoundWaveData_sc88pro_harp", "bank": 0, "preset": 46, "gain": 1.0 },
-    { "wave": "DirectSoundWaveData_sc88pro_timpani", "bank": 0, "preset": 47, "preferLoop": false, "gain": 1.0 },
-    { "wave": "DirectSoundWaveData_sc88pro_string_ensemble_60", "bank": 0, "preset": 48, "gain": 1.0 },
-    { "wave": "DirectSoundWaveData_sc88pro_string_ensemble_72", "bank": 0, "preset": 48, "gain": 1.0 },
-    { "wave": "DirectSoundWaveData_sc88pro_string_ensemble_84", "bank": 0, "preset": 48, "gain": 1.0 },
-
-    { "wave": "DirectSoundWaveData_classical_choir_voice_ahhs", "bank": 0, "preset": 52, "gain": 1.0 },
-    { "wave": "DirectSoundWaveData_unused_unknown_male_voice", "bank": 0, "preset": 52, "gain": 1.0 },
-    { "wave": "DirectSoundWaveData_unknown_female_voice", "bank": 0, "preset": 53, "transpose": 12, "gain": 1.0 },
-
-    { "wave": "DirectSoundWaveData_sc88pro_trumpet_60", "bank": 0, "preset": 56, "gain": 1.05 },
-    { "wave": "DirectSoundWaveData_sc88pro_trumpet_72", "bank": 0, "preset": 56, "gain": 1.05 },
-    { "wave": "DirectSoundWaveData_sc88pro_trumpet_84", "bank": 0, "preset": 56, "gain": 1.05 },
-    { "wave": "DirectSoundWaveData_sc88pro_tuba_39", "bank": 0, "preset": 58, "gain": 1.0 },
-    { "wave": "DirectSoundWaveData_sc88pro_tuba_51", "bank": 0, "preset": 58, "gain": 1.0 },
-    { "wave": "DirectSoundWaveData_sc88pro_french_horn_60", "bank": 1, "preset": 60, "gain": 1.0 },
-    { "wave": "DirectSoundWaveData_sc88pro_french_horn_72", "bank": 1, "preset": 60, "gain": 1.0 },
-
-    { "wave": "DirectSoundWaveData_sd90_classical_oboe", "bank": 0, "preset": 68, "gain": 1.0 },
-    { "wave": "DirectSoundWaveData_unused_sd90_oboe", "bank": 0, "preset": 68, "gain": 1.0 },
-    { "wave": "DirectSoundWaveData_sc88pro_flute", "bank": 0, "preset": 73, "gain": 1.0 },
-    { "wave": "DirectSoundWaveData_sd90_classical_shakuhachi", "bank": 0, "preset": 77, "transpose": 12, "gain": 1.0 },
-    { "wave": "DirectSoundWaveData_sd90_enhanced_delay_shaku", "bank": 0, "preset": 77, "transpose": 12, "gain": 1.0 },
-    { "wave": "DirectSoundWaveData_sd90_classical_whistle", "bank": 0, "preset": 78, "transpose": 24, "gain": 1.0 },
-
-    { "wave": "DirectSoundWaveData_sc88pro_square_wave", "bank": 0, "preset": 80, "gain": 1.0 },
-
-    { "wave": "DirectSoundWaveData_unknown_koto_low", "bank": 0, "preset": 107, "gain": 1.0 },
-    { "wave": "DirectSoundWaveData_unknown_koto_high", "bank": 0, "preset": 107, "transpose": 12, "gain": 1.0 },
-    { "wave": "DirectSoundWaveData_sc88pro_taiko", "bank": 0, "preset": 116, "preferLoop": false, "gain": 1.0 },
-
-    { "wave": "DirectSoundWaveData_sc88pro_rnd_kick", "bank": 128, "preset": 0, "drum": true, "drumKey": 36, "gain": 1.0 },
-    { "wave": "DirectSoundWaveData_drum_and_percussion_kick", "bank": 128, "preset": 0, "drum": true, "drumKey": 35, "gain": 1.0 },
-    { "wave": "DirectSoundWaveData_sc88pro_rnd_snare", "bank": 128, "preset": 0, "drum": true, "drumKey": 38, "gain": 1.0 },
-    { "wave": "DirectSoundWaveData_sd90_solo_snare", "bank": 128, "preset": 0, "drum": true, "drumKey": 40, "gain": 1.0 },
-    { "wave": "DirectSoundWaveData_unknown_snare", "bank": 128, "preset": 0, "drum": true, "drumKey": 38, "gain": 1.0 },
-    { "wave": "DirectSoundWaveData_sc88pro_orchestra_snare", "bank": 128, "preset": 48, "drum": true, "drumKey": 38, "gain": 1.0 },
-    { "wave": "DirectSoundWaveData_sc88pro_tr909_hand_clap", "bank": 128, "preset": 25, "drum": true, "drumKey": 39, "gain": 1.0 },
-    { "wave": "DirectSoundWaveData_unknown_close_hihat", "bank": 128, "preset": 0, "drum": true, "drumKey": 42, "gain": 1.0 },
-    { "wave": "DirectSoundWaveData_unknown_open_hihat", "bank": 128, "preset": 0, "drum": true, "drumKey": 46, "gain": 1.0 },
-    { "wave": "DirectSoundWaveData_sd90_ambient_tom", "bank": 128, "preset": 0, "drum": true, "drumKey": 45, "gain": 1.0 },
-    { "wave": "DirectSoundWaveData_unused_sc55_tom", "bank": 128, "preset": 0, "drum": true, "drumKey": 47, "gain": 1.0 },
-    { "wave": "DirectSoundWaveData_trinity_cymbal_crash", "bank": 128, "preset": 0, "drum": true, "drumKey": 49, "gain": 1.0 },
-    { "wave": "DirectSoundWaveData_sc88pro_orchestra_cymbal_crash", "bank": 128, "preset": 48, "drum": true, "drumKey": 59, "gain": 1.0 },
-    { "wave": "DirectSoundWaveData_dance_drums_ride_bell", "bank": 128, "preset": 0, "drum": true, "drumKey": 53, "gain": 1.0 },
-    { "wave": "DirectSoundWaveData_sc88pro_tambourine", "bank": 128, "preset": 0, "drum": true, "drumKey": 54, "gain": 1.0 },
-    { "wave": "DirectSoundWaveData_sd90_cowbell", "bank": 128, "preset": 0, "drum": true, "drumKey": 56, "gain": 1.0 },
-    { "wave": "DirectSoundWaveData_sc88pro_mute_high_conga", "bank": 128, "preset": 0, "drum": true, "drumKey": 62, "gain": 1.0 },
-    { "wave": "DirectSoundWaveData_sc88pro_open_low_conga", "bank": 128, "preset": 0, "drum": true, "drumKey": 64, "gain": 1.0 },
-    { "wave": "DirectSoundWaveData_sd90_open_triangle", "bank": 128, "preset": 0, "drum": true, "drumKey": 81, "gain": 1.0 },
-    { "wave": "DirectSoundWaveData_sc88pro_jingle_bell", "bank": 128, "preset": 0, "drum": true, "drumKey": 83, "gain": 1.0 }
+    {
+      "wave": "DirectSoundWaveData_sc88pro_piano1_48",
+      "bank": 0,
+      "preset": 0,
+      "tuneCents": -9,
+      "gain": 0.97
+    },
+    {
+      "wave": "DirectSoundWaveData_sc88pro_piano1_60",
+      "bank": 0,
+      "preset": 0,
+      "tuneCents": -4,
+      "gain": 0.95
+    },
+    {
+      "wave": "DirectSoundWaveData_sc88pro_piano1_72",
+      "bank": 0,
+      "preset": 0,
+      "tuneCents": -12,
+      "gain": 1.03
+    },
+    {
+      "wave": "DirectSoundWaveData_sc88pro_piano1_84",
+      "bank": 0,
+      "preset": 0,
+      "tuneCents": 5,
+      "gain": 1.0
+    },
+    {
+      "wave": "DirectSoundWaveData_steinway_b_piano",
+      "bank": 0,
+      "preset": 1,
+      "transpose": -12,
+      "tuneCents": -7,
+      "gain": 0.84
+    },
+    {
+      "wave": "DirectSoundWaveData_sd90_classical_detuned_ep1_low",
+      "bank": 8,
+      "preset": 4,
+      "gain": 0.995
+    },
+    {
+      "wave": "DirectSoundWaveData_sd90_classical_detuned_ep1_high",
+      "bank": 8,
+      "preset": 4,
+      "transpose": 12,
+      "tuneCents": 1,
+      "gain": 1.0
+    },
+    {
+      "wave": "DirectSoundWaveData_sc88pro_glockenspiel",
+      "bank": 0,
+      "preset": 9,
+      "transpose": 12,
+      "gain": 0.9
+    },
+    {
+      "wave": "DirectSoundWaveData_sc88pro_xylophone",
+      "bank": 0,
+      "preset": 13,
+      "preferLoop": false,
+      "tuneCents": 9,
+      "gain": 1.23
+    },
+    {
+      "wave": "DirectSoundWaveData_sc88pro_tubular_bell",
+      "bank": 0,
+      "preset": 14,
+      "gain": 1.0
+    },
+    {
+      "wave": "DirectSoundWaveData_sc88pro_organ2",
+      "bank": 0,
+      "preset": 16,
+      "tuneCents": 2,
+      "gain": 0.995
+    },
+    {
+      "wave": "DirectSoundWaveData_sc88pro_church_organ3_low",
+      "bank": 0,
+      "preset": 19,
+      "gain": 0.93
+    },
+    {
+      "wave": "DirectSoundWaveData_sc88pro_church_organ3_high",
+      "bank": 0,
+      "preset": 19,
+      "tuneCents": 1,
+      "gain": 0.87
+    },
+    {
+      "wave": "DirectSoundWaveData_sc88pro_accordion",
+      "bank": 0,
+      "preset": 21,
+      "tuneCents": -5,
+      "gain": 0.965
+    },
+    {
+      "wave": "DirectSoundWaveData_sc88pro_nylon_str_guitar",
+      "bank": 0,
+      "preset": 24,
+      "tuneCents": -1,
+      "gain": 1.35
+    },
+    {
+      "wave": "DirectSoundWaveData_sd90_classical_overdrive_guitar",
+      "bank": 0,
+      "preset": 29,
+      "tuneCents": 4,
+      "gain": 1.05
+    },
+    {
+      "wave": "DirectSoundWaveData_sd90_classical_distortion_guitar_low",
+      "bank": 0,
+      "preset": 30,
+      "transpose": -12,
+      "tuneCents": 7,
+      "gain": 0.78
+    },
+    {
+      "wave": "DirectSoundWaveData_sd90_classical_distortion_guitar_high",
+      "bank": 0,
+      "preset": 30,
+      "tuneCents": -2,
+      "gain": 0.9
+    },
+    {
+      "wave": "DirectSoundWaveData_sd90_special_scream_drive",
+      "bank": 0,
+      "preset": 30,
+      "transpose": 12,
+      "tuneCents": -1,
+      "gain": 0.86
+    },
+    {
+      "wave": "DirectSoundWaveData_sc88pro_fingered_bass",
+      "bank": 0,
+      "preset": 33,
+      "tuneCents": -5,
+      "gain": 0.97
+    },
+    {
+      "wave": "DirectSoundWaveData_sc88pro_fretless_bass",
+      "bank": 0,
+      "preset": 35,
+      "tuneCents": 1,
+      "gain": 1.3
+    },
+    {
+      "wave": "DirectSoundWaveData_sc88pro_slap_bass",
+      "bank": 0,
+      "preset": 36,
+      "tuneCents": -8,
+      "gain": 1.0
+    },
+    {
+      "wave": "DirectSoundWaveData_unused_sc88pro_unison_slap",
+      "bank": 0,
+      "preset": 37,
+      "transpose": -24,
+      "tuneCents": 5,
+      "gain": 1.0
+    },
+    {
+      "wave": "DirectSoundWaveData_sc88pro_synth_bass",
+      "bank": 0,
+      "preset": 38,
+      "tuneCents": -1,
+      "gain": 0.99
+    },
+    {
+      "wave": "DirectSoundWaveData_trinity_30303_mega_bass",
+      "bank": 1,
+      "preset": 38,
+      "transpose": -12,
+      "tuneCents": -6,
+      "gain": 0.8
+    },
+    {
+      "wave": "DirectSoundWaveData_sc88pro_pizzicato_strings",
+      "bank": 0,
+      "preset": 45,
+      "preferLoop": false,
+      "tuneCents": 18,
+      "gain": 1.0
+    },
+    {
+      "wave": "DirectSoundWaveData_sc88pro_harp",
+      "bank": 0,
+      "preset": 46,
+      "tuneCents": -4,
+      "gain": 0.93
+    },
+    {
+      "wave": "DirectSoundWaveData_sc88pro_timpani",
+      "bank": 0,
+      "preset": 47,
+      "preferLoop": false,
+      "tuneCents": -3,
+      "gain": 1.0
+    },
+    {
+      "wave": "DirectSoundWaveData_sc88pro_string_ensemble_60",
+      "bank": 0,
+      "preset": 48,
+      "tuneCents": -11,
+      "gain": 0.77
+    },
+    {
+      "wave": "DirectSoundWaveData_sc88pro_string_ensemble_72",
+      "bank": 0,
+      "preset": 48,
+      "tuneCents": -4,
+      "gain": 0.725
+    },
+    {
+      "wave": "DirectSoundWaveData_sc88pro_string_ensemble_84",
+      "bank": 0,
+      "preset": 48,
+      "tuneCents": -5,
+      "gain": 0.7
+    },
+    {
+      "wave": "DirectSoundWaveData_classical_choir_voice_ahhs",
+      "bank": 0,
+      "preset": 52,
+      "tuneCents": 39,
+      "gain": 1.04
+    },
+    {
+      "wave": "DirectSoundWaveData_unused_unknown_male_voice",
+      "bank": 0,
+      "preset": 52,
+      "gain": 0.89
+    },
+    {
+      "wave": "DirectSoundWaveData_unknown_female_voice",
+      "bank": 0,
+      "preset": 53,
+      "transpose": 12,
+      "tuneCents": 36,
+      "gain": 0.995
+    },
+    {
+      "wave": "DirectSoundWaveData_sc88pro_trumpet_60",
+      "bank": 0,
+      "preset": 56,
+      "tuneCents": -8,
+      "gain": 0.96
+    },
+    {
+      "wave": "DirectSoundWaveData_sc88pro_trumpet_72",
+      "bank": 0,
+      "preset": 56,
+      "tuneCents": -2,
+      "gain": 0.93
+    },
+    {
+      "wave": "DirectSoundWaveData_sc88pro_trumpet_84",
+      "bank": 0,
+      "preset": 56,
+      "tuneCents": -27,
+      "gain": 0.94
+    },
+    {
+      "wave": "DirectSoundWaveData_sc88pro_tuba_39",
+      "bank": 0,
+      "preset": 58,
+      "tuneCents": -9,
+      "gain": 1.02
+    },
+    {
+      "wave": "DirectSoundWaveData_sc88pro_tuba_51",
+      "bank": 0,
+      "preset": 58,
+      "tuneCents": -6,
+      "gain": 0.95
+    },
+    {
+      "wave": "DirectSoundWaveData_sc88pro_french_horn_60",
+      "bank": 1,
+      "preset": 60,
+      "tuneCents": -7,
+      "gain": 0.95
+    },
+    {
+      "wave": "DirectSoundWaveData_sc88pro_french_horn_72",
+      "bank": 1,
+      "preset": 60,
+      "tuneCents": -31,
+      "gain": 0.89
+    },
+    {
+      "wave": "DirectSoundWaveData_sd90_classical_oboe",
+      "bank": 0,
+      "preset": 68,
+      "tuneCents": 5,
+      "gain": 1.2
+    },
+    {
+      "wave": "DirectSoundWaveData_unused_sd90_oboe",
+      "bank": 0,
+      "preset": 68,
+      "transpose": 12,
+      "tuneCents": -1,
+      "gain": 0.97
+    },
+    {
+      "wave": "DirectSoundWaveData_sc88pro_flute",
+      "bank": 0,
+      "preset": 73,
+      "tuneCents": 8,
+      "gain": 0.965
+    },
+    {
+      "wave": "DirectSoundWaveData_sd90_classical_shakuhachi",
+      "bank": 0,
+      "preset": 77,
+      "transpose": 12,
+      "tuneCents": -11,
+      "gain": 1.16
+    },
+    {
+      "wave": "DirectSoundWaveData_sd90_enhanced_delay_shaku",
+      "bank": 0,
+      "preset": 77,
+      "transpose": 12,
+      "gain": 1.05
+    },
+    {
+      "wave": "DirectSoundWaveData_sd90_classical_whistle",
+      "bank": 0,
+      "preset": 78,
+      "transpose": 24,
+      "tuneCents": -14,
+      "gain": 0.99
+    },
+    {
+      "wave": "DirectSoundWaveData_sc88pro_square_wave",
+      "bank": 0,
+      "preset": 80,
+      "tuneCents": -1,
+      "gain": 1.08
+    },
+    {
+      "wave": "DirectSoundWaveData_unknown_koto_low",
+      "bank": 0,
+      "preset": 107,
+      "tuneCents": 2,
+      "gain": 1.34
+    },
+    {
+      "wave": "DirectSoundWaveData_unknown_koto_high",
+      "bank": 0,
+      "preset": 107,
+      "transpose": 12,
+      "gain": 1.35
+    },
+    {
+      "wave": "DirectSoundWaveData_sc88pro_taiko",
+      "bank": 0,
+      "preset": 116,
+      "preferLoop": false,
+      "tuneCents": 81,
+      "gain": 1.015
+    },
+    {
+      "wave": "DirectSoundWaveData_sc88pro_rnd_kick",
+      "bank": 128,
+      "preset": 0,
+      "drum": true,
+      "drumKey": 36,
+      "gain": 1.0
+    },
+    {
+      "wave": "DirectSoundWaveData_drum_and_percussion_kick",
+      "bank": 128,
+      "preset": 0,
+      "drum": true,
+      "drumKey": 35,
+      "gain": 1.0
+    },
+    {
+      "wave": "DirectSoundWaveData_sc88pro_rnd_snare",
+      "bank": 128,
+      "preset": 0,
+      "drum": true,
+      "drumKey": 38,
+      "gain": 1.0
+    },
+    {
+      "wave": "DirectSoundWaveData_sd90_solo_snare",
+      "bank": 128,
+      "preset": 0,
+      "drum": true,
+      "drumKey": 40,
+      "gain": 0.98
+    },
+    {
+      "wave": "DirectSoundWaveData_unknown_snare",
+      "bank": 128,
+      "preset": 0,
+      "drum": true,
+      "drumKey": 38,
+      "gain": 1.0
+    },
+    {
+      "wave": "DirectSoundWaveData_sc88pro_orchestra_snare",
+      "bank": 128,
+      "preset": 48,
+      "drum": true,
+      "drumKey": 38,
+      "gain": 1.0
+    },
+    {
+      "wave": "DirectSoundWaveData_sc88pro_tr909_hand_clap",
+      "bank": 128,
+      "preset": 25,
+      "drum": true,
+      "drumKey": 39,
+      "gain": 0.97
+    },
+    {
+      "wave": "DirectSoundWaveData_unknown_close_hihat",
+      "bank": 128,
+      "preset": 0,
+      "drum": true,
+      "drumKey": 42,
+      "gain": 1.0
+    },
+    {
+      "wave": "DirectSoundWaveData_unknown_open_hihat",
+      "bank": 128,
+      "preset": 0,
+      "drum": true,
+      "drumKey": 46,
+      "gain": 1.0
+    },
+    {
+      "wave": "DirectSoundWaveData_sd90_ambient_tom",
+      "bank": 128,
+      "preset": 0,
+      "drum": true,
+      "drumKey": 45,
+      "gain": 0.99
+    },
+    {
+      "wave": "DirectSoundWaveData_unused_sc55_tom",
+      "bank": 128,
+      "preset": 0,
+      "drum": true,
+      "drumKey": 47,
+      "gain": 1.0
+    },
+    {
+      "wave": "DirectSoundWaveData_trinity_cymbal_crash",
+      "bank": 128,
+      "preset": 0,
+      "drum": true,
+      "drumKey": 49,
+      "gain": 0.825
+    },
+    {
+      "wave": "DirectSoundWaveData_sc88pro_orchestra_cymbal_crash",
+      "bank": 128,
+      "preset": 48,
+      "drum": true,
+      "drumKey": 59,
+      "gain": 1.08
+    },
+    {
+      "wave": "DirectSoundWaveData_dance_drums_ride_bell",
+      "bank": 128,
+      "preset": 0,
+      "drum": true,
+      "drumKey": 53,
+      "gain": 0.89
+    },
+    {
+      "wave": "DirectSoundWaveData_sc88pro_tambourine",
+      "bank": 128,
+      "preset": 0,
+      "drum": true,
+      "drumKey": 54,
+      "gain": 1.1
+    },
+    {
+      "wave": "DirectSoundWaveData_sd90_cowbell",
+      "bank": 128,
+      "preset": 0,
+      "drum": true,
+      "drumKey": 56,
+      "gain": 1.0
+    },
+    {
+      "wave": "DirectSoundWaveData_sc88pro_mute_high_conga",
+      "bank": 128,
+      "preset": 0,
+      "drum": true,
+      "drumKey": 62,
+      "gain": 0.97
+    },
+    {
+      "wave": "DirectSoundWaveData_sc88pro_open_low_conga",
+      "bank": 128,
+      "preset": 0,
+      "drum": true,
+      "drumKey": 64,
+      "gain": 1.005
+    },
+    {
+      "wave": "DirectSoundWaveData_sd90_open_triangle",
+      "bank": 128,
+      "preset": 0,
+      "drum": true,
+      "drumKey": 81,
+      "gain": 0.76
+    },
+    {
+      "wave": "DirectSoundWaveData_sc88pro_jingle_bell",
+      "bank": 128,
+      "preset": 0,
+      "drum": true,
+      "drumKey": 83,
+      "gain": 0.845
+    }
   ]
 }
