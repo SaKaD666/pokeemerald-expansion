@@ -710,29 +710,16 @@ def format_mapping_entry_line(indent, entry):
 
 
 def apply_mapping_updates_to_text(orig_text, orig_entries, cur_entries):
-    wave_re = re.compile(r'"wave"\s*:\s*"([^"]+)"')
-    orig_by_wave = {e["wave"]: e for e in orig_entries}
-    cur_by_wave = {e["wave"]: e for e in cur_entries}
+    data = json.loads(orig_text)
+    orig_by_wave = {e["wave"]: e for e in orig_entries if e.get("kind") != "cgb_profile"}
+    cur_by_wave = {e["wave"]: e for e in cur_entries if e.get("kind") != "cgb_profile"}
 
-    out_lines = []
-    for line in orig_text.splitlines():
-        m = wave_re.search(line)
-        if m:
-            wsym = m.group(1)
-            if wsym in cur_by_wave and not entries_equal(cur_by_wave[wsym], orig_by_wave[wsym]):
-                stripped = line.rstrip()
-                has_comma = stripped.endswith(",")
-                indent = line[: len(line) - len(line.lstrip())]
-                new_line = format_mapping_entry_line(indent, cur_by_wave[wsym])
-                if has_comma:
-                    new_line += ","
-                out_lines.append(new_line)
-                continue
-        out_lines.append(line)
-
-    result = "\n".join(out_lines)
-    if orig_text.endswith("\n"):
-        result += "\n"
+    instruments = data.get("instruments") or []
+    for i, item in enumerate(instruments):
+        wsym = item.get("wave")
+        if wsym in cur_by_wave and wsym in orig_by_wave and not entries_equal(cur_by_wave[wsym], orig_by_wave[wsym]):
+            instruments[i] = canonical_entry(cur_by_wave[wsym])
+    data["instruments"] = instruments
 
     # Update cgbPresets if any CGB profile entry was modified
     cgb_orig = {e["cgb_role"]: e for e in orig_entries if e.get("kind") == "cgb_profile"}
@@ -743,7 +730,6 @@ def apply_mapping_updates_to_text(orig_text, orig_entries, cur_entries):
         if role in cgb_cur and role in cgb_orig and not entries_equal(cgb_cur[role], cgb_orig[role])
     }
     if cgb_changed:
-        data = json.loads(result)
         cgb_cfg = data.get("cgbPresets") or {}
         if "square" in cgb_changed:
             sq = cgb_changed["square"]
@@ -770,8 +756,8 @@ def apply_mapping_updates_to_text(orig_text, orig_entries, cur_entries):
                         ov[wsym]["gain"] = round(float(ce.get("gain", 0.5)), 3)
         cgb_cfg["waveOverrides"] = ov
         data["cgbPresets"] = cgb_cfg
-        result = json.dumps(data, indent=2, ensure_ascii=False) + "\n"
 
+    result = json.dumps(data, indent=2, ensure_ascii=False) + "\n"
     json.loads(result)
     return result
 
@@ -1542,15 +1528,19 @@ class TunerApp:
                 return "quit"
 
     def save_json(self):
-        new_text = apply_mapping_updates_to_text(self.orig_text, self.orig_entries, self.entries)
-        tmp_path = self.mapping_path + ".tmp"
-        with open(tmp_path, "w", encoding="utf-8") as f:
-            f.write(new_text)
-        os.replace(tmp_path, self.mapping_path)
-        self.orig_text = new_text
-        self.orig_entries = [dict(x) for x in self.entries]
-        self.status_msg = "Sauvegardé chirurgicalement dans sound/hq_mapping.json !"
-        self.status_level = "ok"
+        try:
+            new_text = apply_mapping_updates_to_text(self.orig_text, self.orig_entries, self.entries)
+            tmp_path = self.mapping_path + ".tmp"
+            with open(tmp_path, "w", encoding="utf-8") as f:
+                f.write(new_text)
+            os.replace(tmp_path, self.mapping_path)
+            self.orig_text = new_text
+            self.orig_entries = [dict(x) for x in self.entries]
+            self.status_msg = "Sauvegardé chirurgicalement dans sound/hq_mapping.json !"
+            self.status_level = "ok"
+        except Exception as exc:
+            self.status_msg = f"Erreur de sauvegarde : {exc}"
+            self.status_level = "err"
 
     def adjust_int_field(self, cur_e, field, delta, lo, hi):
         val = max(lo, min(hi, int(cur_e.get(field, 0)) + delta))

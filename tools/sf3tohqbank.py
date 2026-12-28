@@ -782,6 +782,21 @@ def apply_attack_trim(pcm, l_start, l_end, srate, trim_ms):
     return out, l_start, l_end
 
 
+def apply_loop_seam_xfade(pcm, l_start, l_end):
+    """Apply a short linear crossfade at the end of a melodic loop to remove seam clicks."""
+    if l_end <= l_start or l_start < 8 or (l_end - l_start) < 64:
+        return pcm
+    if abs(pcm[l_end - 1] - pcm[l_start]) <= 300:
+        return pcm
+    w = min(64, l_start, (l_end - l_start) // 4)
+    out = list(pcm)
+    for i in range(w):
+        t = (i + 1) / float(w + 1)
+        v = int(round((1.0 - t) * out[l_end - w + i] + t * out[l_start - w + i]))
+        out[l_end - w + i] = max(-32768, min(32767, v))
+    return out
+
+
 def bake_drum_pcm(sf, resolved_zones, drum_key, filter_offset=0):
     """Bake multi-layer and/or looped SF2 drum zones at drum_key into a single one-shot PCM16 buffer.
     Returns (pcm, out_srate, synth_zone) for composite/looped drums, or None for simple single one-shot drums.
@@ -1027,6 +1042,8 @@ def compile_bank(sf_path, mapping_path, out_dir):
                             continue
                         if attack_trim_ms > 0:
                             pcm, l_start, l_end = apply_attack_trim(pcm, l_start, l_end, srate, attack_trim_ms)
+                        if z["looped"]:
+                            pcm = apply_loop_seam_xfade(pcm, l_start, l_end)
                         # 4-byte align each sample blob
                         while len(sample_blob) & 3:
                             sample_blob.append(0)

@@ -448,6 +448,7 @@
       "wave": "DirectSoundWaveData_sc88pro_french_horn_60",
       "bank": 1,
       "preset": 60,
+      "attackTrimMs": 110,
       "gain": 0.95
     },
     {
@@ -455,6 +456,7 @@
       "bank": 1,
       "preset": 60,
       "tuneCents": 8,
+      "attackTrimMs": 90,
       "gain": 0.89
     },
     {
